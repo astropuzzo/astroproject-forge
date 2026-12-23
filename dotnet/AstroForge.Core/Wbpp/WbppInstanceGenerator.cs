@@ -185,7 +185,8 @@ public static class WbppInstanceGenerator
         var root = Path.GetFullPath(plan.ProjectRoot) + Path.DirectorySeparatorChar;
         var files = plan.Files.Where(file => file.Role != "excluded-light").Select(file =>
         {
-            var relative = exported.GetValueOrDefault(Path.GetFullPath(file.Frame.Path), file.RelativePath);
+            var source = Path.GetFullPath(file.Frame.Path);
+            var relative = PathIdentity.IsWithin(source, plan.ProjectRoot) ? Path.GetRelativePath(plan.ProjectRoot, source) : exported.GetValueOrDefault(source, file.RelativePath);
             var full = Path.GetFullPath(Path.Combine(root, relative));
             if (!full.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
                 throw new InvalidDataException("Percorso WBPP esterno al progetto esportato.");
