@@ -1,52 +1,63 @@
-using AstroForge.CrossPlatform.Controls;
+using System.Text.Json;
+using AstroForge.Core.Diagnostics;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
-using Avalonia.Controls.Notifications;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
-using AstroForge.Core.Diagnostics;
+using static AstroForge.CrossPlatform.Text;
 
 namespace AstroForge.CrossPlatform;
 
 public sealed partial class App : Application
 {
-    private readonly StructuredEventLog _eventLog = new();
-
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
+            var args = desktop.Args ?? [];
             var window = new MainWindow();
             desktop.MainWindow = window;
-            var smokeTest = desktop.Args?.Contains(MainWindow.SmokeTestArgument) == true;
-            if (smokeTest)
-                window.Opened += async (_, _) => desktop.Shutdown(await window.RunSmokeTestAsync());
-
-            // Developer tool: `--capture folder` saves a picture of every step of the demo project and quits.
-            var args = desktop.Args ?? [];
-            var capture = Array.IndexOf(args, MainWindow.CaptureArgument);
-            if (capture >= 0 && capture + 1 < args.Length)
+            if (args.Contains(SelfCheck.SmokeArgument) || args.Contains(SelfCheck.CaptureArgument))
+                window.Opened += async (_, _) => desktop.Shutdown(await SelfCheck.RunAsync(window, args));
+            else
             {
-                var folder = args[capture + 1];
-                window.Opened += async (_, _) => desktop.Shutdown(await window.RunCaptureAsync(folder));
+                // An unexpected error is logged and shown; the project on screen survives it. The self-check lets it crash instead.
+                Dispatcher.UIThread.UnhandledException += (_, error) =>
+                {
+                    error.Handled = true;
+                    ((desktop.MainWindow as MainWindow) ?? window).Session.Fail("AF-UNHANDLED-001", error.Exception, T("Errore inatteso", "Unexpected error"));
+                };
+                window.Opened += async (_, _) => await StartAsync(window, args);
             }
-
-            // Recovery for unexpected UI exceptions: log them and keep the session alive.
-            // The smoke test lets them crash so CI still fails on startup regressions.
-            Dispatcher.UIThread.UnhandledException += (_, args) =>
-            {
-                const string code = "AF-UNHANDLED-001";
-                _eventLog.Write("Critical", code, "Eccezione UI non gestita intercettata", args.Exception);
-                if (smokeTest) return;
-                args.Handled = true;
-                new WindowNotificationManager(window) { Position = NotificationPosition.BottomRight, MaxItems = 3 }.Show(new Notification(
-                    CanvasText.T("Errore inatteso"),
-                    $"[{code}] {CanvasText.T("Evento registrato nel log diagnostico.")}\n\n{args.Exception.Message}",
-                    NotificationType.Error));
-            };
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private static async Task StartAsync(MainWindow window, string[] args)
+    {
+        var session = window.Session;
+        var paths = args.Where(arg => !arg.StartsWith("--") && (File.Exists(arg) || Directory.Exists(arg))).SelectMany(Expand).ToList();
+        if (paths.Count > 0) await session.AddAsync(paths);
+        if (!session.State.CheckForUpdates) return;
+        try
+        {
+            if (await window.Updates.LookAsync() && session.Notice.Length == 0)
+                session.Say(T($"È uscita la {window.Updates.Available}: si installa da Impostazioni.", $"{window.Updates.Available} is out: install it from Settings."));
+        }
+        catch (Exception exception) { new StructuredEventLog().Write("Warning", "AF-UPDATE-CHECK-001", "Controllo aggiornamenti non riuscito", exception); }
+    }
+
+    /// <summary>A 1.x project file only pointed at folders: open those.</summary>
+    private static IEnumerable<string> Expand(string path)
+    {
+        if (!path.EndsWith(".astroforge", StringComparison.OrdinalIgnoreCase)) return [path];
+        try
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            return document.RootElement.GetProperty("SourcePaths").EnumerateArray().Select(item => item.GetString()!).Where(Path.Exists).ToList();
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or KeyNotFoundException or InvalidOperationException) { return []; }
     }
 }
