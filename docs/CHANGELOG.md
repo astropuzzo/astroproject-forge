@@ -1,5 +1,35 @@
 # AstroProject Forge — note di rilascio
 
+## 2.0.0 — 30 dicembre 2026
+
+L’app è rifatta da zero: una finestra sola al posto di quattro passi e cinque strumenti.
+
+**Come si usa adesso**
+
+- Trascini la cartella della notte, controlli, premi **Crea progetto**, poi **Apri in PixInsight**.
+- La tua posa occupa lo schermo, stirata in automatico. L’originale viene solo letto.
+- La striscia sotto la foto mostra quanto è nitida ogni posa; quelle sfocate si scartano con un clic.
+- Nome, destinazione e cartella dei risultati di PixInsight sono sempre in vista e si possono cambiare, anche quando le pose stanno per aggiungersi a un progetto che esiste.
+- In ambra c’è solo ciò che aspetta una tua risposta.
+- **Correggi dati** cambia gain, offset, temperatura, filtro e notte, senza toccare i file.
+
+**Il progetto è la sua cartella**
+
+- Non ci sono più file `.astroforge` da salvare. Un file della 1.x si apre ancora: carica le cartelle che elencava.
+- Una notte nuova si aggiunge da sola al progetto con lo stesso soggetto, anche se il disco delle notti precedenti o la libreria Master sono scollegati: valgono le copie già nel progetto.
+- Corretto un difetto della 1.x: creando un progetto nuovo, il salvataggio automatico poteva sovrascrivere il file `.astroforge` di quello precedente. Se ne hai, controlla che contengano ancora il progetto giusto; le cartelle esportate non sono coinvolte.
+
+**Altro**
+
+- Una cartella di soli Master diventa la libreria da sola.
+- Il soggetto si legge anche dal nome dei file ASIAIR, che non lo scrivono negli header.
+- La finestra si apre in circa un secondo, contro i tre di prima.
+- Le impostazioni della 1.x vengono riprese; una copia resta accanto, in `state.json.1x`.
+
+**Che cosa non c’è più**
+
+Pagina delle statistiche, riordino della libreria Master, analisi qualità completa (eccentricità, rumore, SNR, Blink), tour e progetto demo, cielo reale DSS2, metadati di ogni file e cambio del tipo di file, anteprima dell’elenco da copiare, ZIP di supporto. L’anteprima delle pose legge i FITS, non ancora gli XISF. La 1.14.0 resta scaricabile da Releases.
+
 ## 1.14.0 — 11 novembre 2026
 
 Revisione dell’algoritmo e dell’interfaccia: tutto il codice è stato riletto, ogni difetto trovato è stato corretto e, dove possibile, fissato con un test.

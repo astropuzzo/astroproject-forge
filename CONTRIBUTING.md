@@ -8,7 +8,7 @@ Thank you for helping improve AstroProject Forge. The most useful contributions 
 - never upload proprietary or personal FITS/XISF frames without permission;
 - include the app version, operating system, camera model and acquisition software;
 - describe the expected calibration relationship and what Forge inferred;
-- attach the support ZIP when it helps reproduce the issue.
+- attach the log (Settings → Open the log) when it helps reproduce the issue.
 
 ## Code contributions
 
