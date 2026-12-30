@@ -125,6 +125,17 @@ public static class ProjectExportPreflight
         {
             cancellationToken.ThrowIfCancellationRequested();
             var source = Path.GetFullPath(item.Frame.Path);
+            // A copy the project already holds stays where it is: that is how an earlier night takes part without its original.
+            if (incremental && IsWithin(source, projectRoot) && manifestRecords.Any(record => PathIdentity.Equals(Path.GetFullPath(Path.Combine(projectRoot, record.Destination)), source)))
+            {
+                if (!File.Exists(source)) { findings.Add(Error("source.missing", "Sorgente non disponibile", "Una copia del progetto è stata spostata o eliminata.", source)); continue; }
+                var held = new FileInfo(source).Length;
+                totalBytes = checked(totalBytes + held);
+                resumeBytes = checked(resumeBytes + held);
+                resumeFiles++;
+                reuseMatches.Add(new(item.RelativePath, Path.GetRelativePath(projectRoot, source)));
+                continue;
+            }
             if (IsWithin(source, projectRoot) || IsWithin(source, stagingRoot))
                 findings.Add(Error("source.inside_destination", "Sorgente dentro la destinazione", "Un file sorgente ricade nel progetto finale o nello staging. Scegli una destinazione completamente separata.", source));
             if (!File.Exists(source))

@@ -161,7 +161,9 @@ public static class ProjectExporter
                     addedFiles.Add(item);
                 }
                 copiedBytes += new FileInfo(destination).Length;
-                records[effectiveRelativePath.Replace('\\', '/')] = JsonSerializer.SerializeToElement(new
+                // For a copy the project already held, the manifest keeps naming the original it came from.
+                if (!(PathIdentity.Equals(Path.GetFullPath(item.Frame.Path), Path.GetFullPath(destination)) && records.ContainsKey(effectiveRelativePath.Replace('\\', '/'))))
+                    records[effectiveRelativePath.Replace('\\', '/')] = JsonSerializer.SerializeToElement(new
                 {
                     source = Path.GetFullPath(item.Frame.Path),
                     destination = effectiveRelativePath.Replace('\\', '/'),

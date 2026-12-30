@@ -8,7 +8,7 @@ body:
     attributes:
       value: |
         Grazie. Non servono competenze tecniche: descrivi cosa hai fatto e cosa è successo.
-        Non caricare FITS/XISF privati. Se possibile, allega lo ZIP creato da **Menu → Diagnostica → Esporta ZIP di supporto**.
+        Non caricare FITS/XISF privati. Se possibile allega `events.jsonl`, che trovi in **Impostazioni → Apri il registro**; può contenere nomi di cartelle, dagli un’occhiata prima.
   - type: dropdown
     id: platform
     attributes:
@@ -25,8 +25,8 @@ body:
     id: version
     attributes:
       label: Versione dell'app
-      description: La trovi in Menu → Informazioni.
-      placeholder: 1.0.0
+      description: La trovi in Impostazioni.
+      placeholder: 2.0.0
     validations:
       required: true
   - type: dropdown
@@ -38,8 +38,7 @@ body:
         - Flat, Dark o Bias
         - Struttura del progetto
         - WBPP
-        - Statistiche
-        - Analisi qualità e Blink
+        - Pose e nitidezza
         - Libreria Master
         - Esportazione
         - Interfaccia o traduzione

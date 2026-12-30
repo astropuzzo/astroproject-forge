@@ -32,12 +32,24 @@ internal static class AlgorithmQa
         Console.WriteLine("PASS: FWHM su stelle sintetiche, ora di scatto, notti di un sito remoto, conteggio notti, spareggio dei Dark, nomi file, cartelle libreria, card FITS/XISF, regole di abbinamento, coordinate e set di Dark/Bias grezzi fino all'istanza WBPP e Dark Flat al posto del Bias verificati.");
     }
 
+    private static void PictureShowsTheStars(string root)
+    {
+        var path = Path.Combine(root, "picture.fits");
+        WriteStarField(path, 2, 300);
+        var picture = FramePicture.Render(path, null, 420);
+        byte At(int x, int y) => picture.Bgra[(y * picture.Width + x) * 4];
+        Assert(picture.Width == 420 && At(60, 60) > 200 && At(85, 85) is > 5 and < 70, $"Anteprima: stella {At(60, 60)}, cielo {At(85, 85)}.");
+        var colour = FramePicture.Render(path, "RGGB", 210);
+        Assert(colour.Width == 210 && colour.Bgra.Length == 210 * 210 * 4 && colour.Bgra[3] == 255, "Anteprima a colori di dimensioni errate.");
+    }
+
     private static async Task FwhmFollowsTheStarAsync()
     {
         var root = Path.Combine(Path.GetTempPath(), $"AstroForge-QA-Fwhm-{Guid.NewGuid():N}");
         Directory.CreateDirectory(root);
         try
         {
+            PictureShowsTheStars(root);
             var previous = 0d;
             foreach (var sigma in new[] { 1.0, 1.5, 2.0, 2.8, 3.5, 5.0 })
             {

@@ -4,55 +4,46 @@
 
 **Prepara acquisizioni astrofotografiche multisessione per PixInsight WBPP.**
 
-[Download the latest version](https://github.com/astropuzzo/astroproject-forge/releases/latest) · [User guide](https://github.com/astropuzzo/astroproject-forge/wiki) · [Report a problem](https://github.com/astropuzzo/astroproject-forge/issues/new?template=bug_report.yml)
+[Download the latest version](https://github.com/astropuzzo/astroproject-forge/releases/latest) · [Quick start](docs/QUICK_START.md) · [Guida rapida](docs/GUIDA_RAPIDA.md) · [Report a problem](https://github.com/astropuzzo/astroproject-forge/issues/new?template=bug_report.yml)
 
-![Import: the Master Library first, then the captures](docs/images/step-1-import.png)
+![A night, its calibration and the photograph itself](docs/images/project-en.png)
 
 ## English
 
-AstroProject Forge reads FITS and XISF metadata, reconstructs observing nights across midnight, identifies optical configuration sessions and assigns the appropriate Flat, Dark and Bias frames. The resulting project is organized for PixInsight WeightedBatchPreprocessing without rewriting the source images.
+AstroProject Forge turns the folders of your nights into a project ready for PixInsight WeightedBatchPreprocessing. It reads the headers, puts frames taken after midnight with the evening they belong to, matches Flats, Darks and Bias, and copies everything into one ordered folder.
 
 ### Main features
 
-- FITS/XISF import from N.I.N.A. or any acquisition software with usable headers;
-- Filter → configuration session → observing night project structure;
-- automatic and manual Flat, Dark and Bias assignment;
-- Masters or raw subs: a set of raw Darks or Bias is matched and exported whole for WBPP to integrate, and Dark Flats calibrate the Flats (a project with Darks, Flats and Dark Flats needs no Bias);
-- multiple camera-aware Master Libraries, linked once and remembered for every project;
-- camera, optics, reducer, pixel size and filters read from the headers and always correctable: say which camera and filters you really used;
-- integration statistics by filter, session and night;
-- project-specific WBPP Grouping Keywords;
-- optional frame-quality analysis with FWHM, eccentricity, noise, SNR, Blink and non-destructive exclusions;
-- instant incremental updates: registered files are not reopened, and only new files are copied;
-- one-click PixInsight WBPP instance with files, masters, grouping keywords and output directory preloaded;
-- Italian and English interface;
-- one-click Windows updates with verified download, installation and automatic restart.
-
-![Gear: camera, optics and filters, every one correctable](docs/images/step-2-gear.png)
+- drop a folder of FITS or XISF files from N.I.N.A., ASIAIR or any software that writes usable headers: Lights, Flats, Darks and Bias are told apart and matched;
+- one line per night and filter, with its hours and its calibration; what needs an answer is the only thing in amber;
+- your own frames on screen, stretched, with a strip that shows how sharp each one is, so the soft ones can be left out;
+- name, destination and PixInsight results folder in plain sight;
+- a new night joins the project of the same target by itself, even when the drive of the earlier nights is unplugged;
+- masters or raw subs: a set of raw Darks or Bias is exported whole for WBPP to integrate, and Dark Flats calibrate the Flats;
+- one or more master libraries, linked once and used for every project;
+- camera, telescope, filters, gain, offset, temperature and night can be corrected without touching the files;
+- verified copies: originals are never changed, and only new files are copied;
+- PixInsight opens with WBPP filled in: files, masters, grouping keywords and output directory;
+- Italian and English; Windows, macOS and Linux.
 
 ### Quick start
 
-The window follows four steps, always in order. One button at the bottom right does the next thing the project needs, and the line beside it says why.
+1. **Drop the night's folder** on the window. Lights and Flats together are fine. A folder that holds only master Darks and Bias becomes your master library and is remembered.
+2. **Check the project.** At the top are its **name**, where to **save** it and the **results** folder for WBPP. Below, one line per night: open an amber label to see what is missing or to choose. Untick a night to leave it out.
+3. **Look at the frames.** Click or drag on the strip, or use the arrow keys. `Delete` leaves a frame out; when some are softer than the rest, one button leaves them all out.
+4. **Create project**, then **Open in PixInsight**. WBPP opens filled in and does not start by itself: check **Calibration**, then press **Run**.
 
-| Step | Page | Action |
-| --- | --- | --- |
-| 1 | Import | Link your **Master Library** once (Dark and Bias, remembered for every project), add the captures (or drop folders and files anywhere on the window), then **Analyze**. The analysis carries on to step 2 by itself. |
-| 2 | Gear | Check camera, optics, reducer, pixel size and filters read from the headers. Every one can be changed (**Change**, or tap a part of the optical train), including the ones Forge recognised; what you choose is remembered for that camera. The field of view is drawn on the real sky of your target (DSS2, from the CDS), the sensor frame where your Lights actually pointed and turned as the camera was. |
-| 3 | Calibration | See how many Lights have Flat, Dark and Bias. When Forge cannot choose by itself it asks one thing at a time. |
-| 4 | Export | Name the project, choose the destination and export. Repeating the export adds only new files. Then **Open in PixInsight**. |
+Another night of the same target? Drop its folder: the app finds the project and adds only the new files. To keep it apart, choose **Make a new one**, or change the name or the destination.
 
-Statistics, Quality, frame metadata and the Master Library check are tools (top right), not steps.
+![A new night joins the project](docs/images/new-night-en.png)
 
-After export, **Create and open in PixInsight** opens the populated WBPP window; it does not start processing. Check **Calibration**, then press **Run** when ready. The project also contains a `.xpsm` process icon and a `.js` launcher. To use the XPSM manually, load its process icon and apply the Script instance globally. Direct launch requires PixInsight 1.9.4 or newer in its standard installation location; tested with PixInsight 1.9.5 / WBPP 3.1.0 on Windows.
+Click the camera line over the photograph to correct camera, telescope, reducer or pixel size. Click a filter's name to say which filter it really is. **Correct data** changes gain, offset, temperature, filter and night of the selected line. **Settings** holds the language, the hour a new night starts, the values to use when a file does not give them, and the free space to leave on the drive.
 
-Master Libraries are saved in the application settings, not inside a project. Opening
-or creating a project never removes the configured libraries.
+The project also contains a `.xpsm` process icon and a `.js` launcher, to open WBPP by hand. Direct launch requires PixInsight 1.9.4 or newer in its standard installation location.
 
 ### Keyboard
 
-`Ctrl+O` opens a project, `Ctrl+S` saves it, `Ctrl+Shift+S` saves a copy,
-`Ctrl+Enter` analyzes it, `Ctrl+,` opens the menu and `F1` opens the guide.
-Use `Alt+1` through `Alt+4` to move between the steps, `Alt+5` through `Alt+8` for the tools, `Ctrl+K` for every command.
+`Ctrl+N` new project, `Ctrl+O` open a project, `Ctrl+Enter` the main button, arrows and `Delete` on the frame strip.
 
 The suggested Master Library layout starts with the camera:
 
@@ -70,49 +61,40 @@ Folder names are not mandatory. Headers remain the primary metadata source.
 
 ## Italiano
 
-AstroProject Forge legge i metadati FITS e XISF, ricostruisce le notti osservative oltre la mezzanotte, identifica le sessioni di configurazione ottica e assegna i corretti Flat, Dark e Bias. Il progetto risultante è pronto per PixInsight WeightedBatchPreprocessing senza modificare le immagini sorgenti.
+AstroProject Forge trasforma le cartelle delle tue notti in un progetto pronto per PixInsight WeightedBatchPreprocessing. Legge gli header, rimette gli scatti dopo mezzanotte con la loro sera, abbina Flat, Dark e Bias e copia tutto in una cartella ordinata.
 
 ### Funzioni principali
 
-- importazione FITS/XISF da N.I.N.A. o qualsiasi software con header utilizzabili;
-- struttura Filtro → sessione di configurazione → notte osservativa;
-- assegnazione automatica e manuale di Flat, Dark e Bias;
-- Master o sub grezzi: un set di Dark o Bias grezzi viene abbinato ed esportato intero perché WBPP lo integri, e i Dark Flat calibrano i Flat (un progetto con Dark, Flat e Dark Flat non richiede il Bias);
-- più Master Library organizzate per camera, collegate una volta e ricordate per ogni progetto;
-- camera, ottica, riduttore, pixel e filtri letti dagli header e sempre correggibili: indichi tu quale camera e quali filtri hai usato davvero;
-- statistiche di integrazione per filtro, sessione e notte;
-- Grouping Keywords WBPP calcolate sul progetto;
-- analisi qualità opzionale con FWHM, eccentricità, rumore, SNR, Blink ed esclusioni non distruttive;
-- aggiornamenti incrementali immediati: i file registrati non vengono riaperti e si copiano solo quelli nuovi;
-- istanza PixInsight WBPP con file, Master, keyword e cartella risultati già caricati;
-- interfaccia italiana e inglese;
-- aggiornamenti Windows in un clic con download verificato, installazione silenziosa e riavvio automatico.
-
-![Export and PixInsight WBPP](docs/images/step-4-export.png)
+- trascini una cartella di FITS o XISF da N.I.N.A., ASIAIR o qualsiasi software con header utilizzabili: Light, Flat, Dark e Bias vengono riconosciuti e abbinati;
+- una riga per notte e filtro, con le sue ore e la sua calibrazione; in ambra c’è solo ciò che aspetta una risposta;
+- le tue pose a schermo, stirate, con una striscia che mostra quanto è nitida ognuna, così lasci fuori quelle sfocate;
+- nome, destinazione e cartella dei risultati di PixInsight sempre in vista;
+- una notte nuova si aggiunge da sola al progetto dello stesso soggetto, anche se il disco delle notti precedenti è scollegato;
+- Master o sub grezzi: un set di Dark o Bias grezzi viene esportato intero perché WBPP lo integri, e i Dark Flat calibrano i Flat;
+- una o più librerie Master, collegate una volta e usate per ogni progetto;
+- camera, telescopio, filtri, gain, offset, temperatura e notte si correggono senza toccare i file;
+- copie verificate: gli originali non cambiano mai, e si copiano solo i file nuovi;
+- PixInsight si apre con WBPP già compilato: file, Master, Grouping Keywords e cartella dei risultati;
+- italiano e inglese; Windows, macOS e Linux.
 
 ### Avvio rapido
 
-La finestra segue quattro passi, sempre in ordine. Un solo pulsante in basso a destra fa la prossima cosa che serve al progetto e la riga accanto dice perché.
+1. **Trascina la cartella della notte** sulla finestra. Light e Flat insieme vanno bene. Una cartella che contiene solo Master Dark e Bias diventa la tua libreria Master e resta memorizzata.
+2. **Controlla il progetto.** In alto trovi il **nome**, dove **salvarlo** e la cartella dei **risultati** di WBPP. Sotto, una riga per notte: apri un’etichetta ambra per vedere che cosa manca o per scegliere. Togli la spunta a una notte per lasciarla fuori.
+3. **Guarda le pose.** Clicca o trascina sulla striscia, oppure usa le frecce. `Canc` scarta una posa; se alcune sono più sfocate delle altre, un pulsante le scarta tutte.
+4. **Crea progetto**, poi **Apri in PixInsight**. WBPP si apre compilato e non parte da solo: controlla **Calibration**, poi premi **Run**.
 
-| Passo | Pagina | Azione |
-| --- | --- | --- |
-| 1 | Importa | Collega una volta sola la **Master Library** (Dark e Bias, resta salvata per ogni progetto), aggiungi le acquisizioni (o trascina cartelle e file ovunque sulla finestra), poi **Analizza**. L’analisi prosegue da sola al passo 2. |
-| 2 | Strumento | Controlla camera, ottica, riduttore, pixel e filtri letti dagli header. Ognuno si può cambiare (**Cambia**, oppure tocca una parte del treno ottico), anche quelli già riconosciuti; ciò che scegli resta salvato per quella camera. Il campo inquadrato si vede sul cielo reale del tuo bersaglio (DSS2, dal CDS), con il riquadro del sensore dove puntavano davvero i Light e ruotato come la camera. |
-| 3 | Calibrazioni | Vedi quanti Light hanno Flat, Dark e Bias. Quando Forge non può scegliere da solo, ti chiede una cosa alla volta. |
-| 4 | Esporta | Dai un nome al progetto, scegli la destinazione ed esporta. Le esportazioni successive aggiungono solo i file nuovi. Poi **Apri in PixInsight**. |
+Un’altra notte sullo stesso soggetto? Trascina la sua cartella: l’app trova il progetto e aggiunge solo i file nuovi. Per tenerla separata scegli **Creane uno nuovo**, oppure cambia il nome o la destinazione.
 
-Statistiche, Qualità, metadati dei frame e verifica della Master Library sono strumenti (in alto a destra), non passi.
+![Una notte nuova si aggiunge al progetto](docs/images/new-night-it.png)
 
-Dopo l’esportazione, **Crea e apri in PixInsight** apre WBPP già compilato, senza avviare l’elaborazione. Controlla **Calibration**, poi premi **Run** quando sei pronto. Nel progetto trovi anche l’icona `.xpsm` e lo script di apertura `.js`. Per usare l’XPSM manualmente, carica l’icona e applica globalmente l’istanza Script. L’apertura diretta richiede PixInsight 1.9.4 o successivo nel percorso d’installazione standard; verificata su Windows con PixInsight 1.9.5 / WBPP 3.1.0.
+Clicca la riga della camera sopra la foto per correggere camera, telescopio, riduttore o pixel. Clicca il nome di un filtro per dire quale filtro è davvero. **Correggi dati** cambia gain, offset, temperatura, filtro e notte della riga selezionata. In **Impostazioni** trovi la lingua, l’ora in cui cambia la notte, i valori da usare quando un file non li dice e lo spazio da lasciare libero sul disco.
 
-Le Master Library sono salvate nelle impostazioni dell'app, non nel progetto. Aprire
-o creare un progetto non rimuove le librerie configurate.
+Nel progetto trovi anche l’icona `.xpsm` e lo script `.js`, per aprire WBPP a mano. L’apertura diretta richiede PixInsight 1.9.4 o successivo nel percorso d’installazione standard.
 
 ### Tastiera
 
-`Ctrl+O` apre un progetto, `Ctrl+S` lo salva, `Ctrl+Shift+S` salva una copia,
-`Ctrl+Invio` avvia l'analisi, `Ctrl+,` apre il menu e `F1` apre la guida.
-Usa `Alt+1`–`Alt+4` per spostarti tra i passi, `Alt+5`–`Alt+8` per gli strumenti, `Ctrl+K` per tutti i comandi.
+`Ctrl+N` nuovo progetto, `Ctrl+O` apre un progetto, `Ctrl+Invio` il pulsante principale, frecce e `Canc` sulla striscia delle pose.
 
 ## Downloads
 
