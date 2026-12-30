@@ -76,6 +76,9 @@ internal static class SelfCheck
                 await Settle();
                 await Task.Delay(int.Parse(After("--wait") ?? "6000"));
                 await Shot("real");
+                if (session.Lights.Count > 0) await Dialog("real-data", new DataWindow(session.Lights.Select(item => item.Light).ToList(), session.Name));
+                if (session.Gear.Count > 0) await Dialog("real-gear", new GearWindow(session.Gear[0]));
+                await Dialog("real-settings", new SettingsWindow(session, window.Updates));
                 Console.WriteLine($"{session.Lights.Count} Light, {session.Open} aperti, destinazione {session.TargetFolder}, notice '{session.Notice}'");
                 foreach (var row in NightRow.Build(session)) Console.WriteLine($"  {row.Night} | {row.Filter} ({row.FilterDetail}) | {row.Count} | {row.Total} | {row.Flat.Text} | {row.Dark.Text} | {row.Bias.Text} | nuova={row.IsNew}");
                 return 0;
@@ -104,7 +107,35 @@ internal static class SelfCheck
             Check(session.ToCopy() is { Files: 15 } && NightRow.Build(session).Any(row => row.Count.StartsWith("3/4")), "una posa lasciata fuori non si copia");
             session.Include([session.Lights[0].Light], true);
 
+            // Name, place and results folder are the person's: typed in the window, they decide where the project goes.
+            T Find<T>(string name) where T : Control => window.FindControl<T>(name)!;
+            var (nameBox, placeBox, results) = (Find<TextBox>("NameBox"), Find<TextBox>("PlaceBox"), Find<TextBox>("ResultsBox"));
+            await Settle();
+            Check(nameBox is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && placeBox is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } && !nameBox.IsReadOnly && !placeBox.IsReadOnly && results.IsEffectivelyEnabled, "nome, destinazione e risultati devono essere modificabili");
+            async Task Type(TextBox box, string text)
+            {
+                box.Focus();
+                box.Text = text;
+                box.RaiseEvent(new Avalonia.Input.KeyEventArgs { RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter });
+                Find<Button>("MainButton").Focus();
+                await Settle();
+                while (session.IsReading) await Task.Delay(20);
+                await Settle();
+            }
+            var elsewhere = Path.Combine(root, "Altro disco");
+            await Type(placeBox, elsewhere);
+            await Type(nameBox, "Velo prova");
+            await Type(results, "Risultati WBPP");
+            Check(session.TargetFolder == Path.Combine(elsewhere, "Velo_prova"), $"nome e destinazione scritti non valgono: {session.TargetFolder}");
+            await Type(placeBox, "non un percorso");
+            Check(session.NoticeIsProblem && session.TargetFolder == Path.Combine(elsewhere, "Velo_prova"), "un percorso sbagliato si spiega e non cambia nulla");
+
+            var copying = window.RunMainAsync();
+            Check(Find<Button>("SecondButton").IsEffectivelyEnabled && Find<Button>("MainButton").IsEffectivelyEnabled && !nameBox.IsEffectivelyEnabled, "durante la copia Pausa e Interrompi devono rispondere");
             await window.RunMainAsync();
+            await window.RunMainAsync();
+            await copying;
+            Check(session.CreatedRoot is { } withResults && Directory.Exists(Path.Combine(withResults, "Risultati_WBPP")), $"cartella dei risultati mancante: {session.Notice}");
             Check(session.CreatedRoot is { } made && ExistingProject.IsProject(made) && Directory.EnumerateFiles(made, "*.xpsm").Any(), $"progetto non creato: {session.Notice}");
             await Shot("4-created");
             var projectRoot = session.CreatedRoot!;
@@ -115,6 +146,12 @@ internal static class SelfCheck
             Directory.Delete(library, true);
             await Shot("5-start-again");
             await session.AddAsync([nina]);
+            Check(session.Existing is null && session.TargetFolder == Path.Combine(elsewhere, "Cygnus_Loop"), "un nome diverso è un progetto diverso");
+            await Type(nameBox, "Velo prova");
+            Check(session.Joined && !nameBox.IsReadOnly && !placeBox.IsReadOnly, "il nome di un progetto esistente lo ritrova, e si può ancora cambiare");
+            await Type(nameBox, "Velo altro");
+            Check(session.Existing is null && session.Lights.Count == 8 && session.TargetFolder == Path.Combine(elsewhere, "Velo_altro"), $"cambiare nome deve staccarsi dal progetto trovato: {session.TargetFolder}, {session.Lights.Count}");
+            await Type(nameBox, "Velo prova");
             Check(session.Existing?.Root == projectRoot && session.Lights.Count == 16 && session.NewLights == 8, $"la notte nuova deve entrare nel progetto: {session.Existing?.Root}, {session.NewLights}");
             Check(session.Open == 0, "le copie nel progetto devono calibrare la notte nuova");
             await Shot("6-second-night");
@@ -123,6 +160,12 @@ internal static class SelfCheck
             await Menu("6-filter", () => Buttons(window, "ask")[0]);
             await session.SetFilterAsync(unknown.Lights[0], DemoDatasetGenerator.CustomFilterCatalogId);
             Check(NightRow.Build(session).All(row => !row.FilterUnknown), "il filtro scelto deve essere ricordato");
+            var corrected = NightRow.Build(session)[0].Lights;
+            await session.CorrectAsync(corrected, value => (value.HasGain, value.Gain) = (true, 777));
+            Check(session.Open > 0 && session.Lights.Any(item => item.Light.Gain.Value == 777), "un gain corretto deve contare negli abbinamenti");
+            await session.CorrectAsync(corrected, value => (value.HasGain, value.Gain) = (false, null));
+            Check(session.Open == 0, "tornare ai dati dei file deve ripristinare gli abbinamenti");
+            await Dialog("6-data", new DataWindow(corrected, "Prova"));
             var dark = NightRow.Build(session)[0];
             await Menu("6-dark", () => window.GetVisualDescendants().OfType<Button>().First(button => button.Tag is CalibrationCell { Kind: FrameKind.Dark }));
             await session.ChooseAsync(FrameKind.Dark, dark.Lights, dark.CandidatesFor(FrameKind.Dark).First(item => item.Fits).Frame);

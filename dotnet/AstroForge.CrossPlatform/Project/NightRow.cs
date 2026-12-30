@@ -34,7 +34,7 @@ public sealed class NightRow
         Included = kept > 0;
         Night = UiFormat.Night(first.SessionId.Value);
         IsNew = session.Existing is not null && Lights.Any(session.IsNew);
-        Filter = first.RawFilterName ?? first.FilterName.Value ?? T("Nessun filtro", "No filter");
+        Filter = (first.FilterName.HasOverride ? first.FilterName.Value : first.RawFilterName ?? first.FilterName.Value) ?? T("Nessun filtro", "No filter");
         FilterDetail = first.FilterName.Value is null ? "" : identity.NeedsConfirmation ? T("Quale filtro è?", "Which filter is it?") : identity.Product is null ? "" : identity.DisplayName;
         FilterUnknown = first.FilterName.Value is not null && identity.NeedsConfirmation;
         Swatch = SwatchOf(identity);
@@ -76,7 +76,7 @@ public sealed class NightRow
             .OrderByDescending(group => group.Key.Night, StringComparer.Ordinal).ThenBy(group => group.Key.Filter, StringComparer.OrdinalIgnoreCase).ThenBy(group => group.Key.Exposure)
             .Select(group => new NightRow(session, group.OrderBy(item => item.Light.CapturedAt.Value).ToList())).ToList();
         var longest = rows.Count == 0 ? 1 : Math.Max(1, rows.Max(row => row.Seconds));
-        foreach (var row in rows) row.BarWidth = Math.Max(3, row.Seconds / longest * 356);
+        foreach (var row in rows) row.BarWidth = Math.Max(3, row.Seconds / longest * 384);
         return rows;
     }
 
@@ -122,6 +122,10 @@ public sealed class NightRow
             .OrderByDescending(item => item.Candidate.Chosen).ThenByDescending(item => item.Candidate.Fits).ThenBy(item => item.Misses).ThenBy(item => item.Candidate.Title, StringComparer.CurrentCulture)
             .Select(item => item.Candidate).Take(8).ToList();
     }
+
+    /// <summary>The files behind a candidate: a Flat stands for its whole set.</summary>
+    public IReadOnlyList<FrameMetadata> FramesOf(FrameKind kind, FrameMetadata frame) =>
+        kind == FrameKind.Flat && _session.Analysis?.FlatGroups.FirstOrDefault(group => ReferenceEquals(group.Representative, frame)) is { } set ? set.Frames.ToList() : [frame];
 
     private static string Names(IEnumerable<string> fields) => string.Join(", ", fields.Select(field => field switch
     {

@@ -13,6 +13,10 @@ public sealed class AppState
     public int SchemaVersion { get; set; } = 3;
     public List<MasterLibraryDefinition> MasterLibraries { get; set; } = [];
     public string? BaseFolder { get; set; }
+    public bool CreatePixInsightOutputFolder { get; set; } = true;
+    public string PixInsightOutputFolderName { get; set; } = "PixInsight Output";
+    public double ExportMarginPercent { get; set; } = 10;
+    public double ExportMinimumReserveGiB { get; set; } = 1;
     public List<string> RecentProjects { get; set; } = [];
     public int SessionBoundaryHour { get; set; } = 12;
     public double? ProjectDefaultGain { get; set; }

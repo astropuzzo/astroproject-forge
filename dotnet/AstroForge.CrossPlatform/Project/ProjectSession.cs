@@ -25,6 +25,8 @@ public sealed partial class ProjectSession
     private readonly HashSet<string> _excluded = new(PathIdentity.Comparer);
     private IReadOnlyList<FrameMetadata> _frames = [];
     private string? _typedName;
+    private string? _typedBase;
+    private bool _joined;
     private string? _keepApart;
     private int _version;
     private Task? _reading;
@@ -67,7 +69,11 @@ public sealed partial class ProjectSession
     private static string? TargetOf(FrameMetadata light) => light.ObjectName.Value?.Trim() is { Length: > 0 } target ? target
         : AsiairName().Match(light.FileName) is { Success: true } match ? match.Groups[1].Value : null;
 
-    public string? BaseFolder => Existing is { } project ? Path.GetDirectoryName(project.Root) : State.BaseFolder;
+    public string? BaseFolder => Existing is { } project ? Path.GetDirectoryName(project.Root) : _typedBase ?? State.BaseFolder;
+    /// <summary>A project that was opened, or just made, stays where it is. One found by its target is only a proposal.</summary>
+    public bool CanMove => (Existing is null || _joined) && CreatedRoot is null;
+    /// <summary>The project already exists and these images join it because the target is the same.</summary>
+    public bool Joined => _joined && Existing is not null;
     private string? FolderName
     {
         get
@@ -81,17 +87,57 @@ public sealed partial class ProjectSession
 
     public async Task RenameAsync(string name)
     {
-        if (Existing is not null || name == Name) return;
-        _typedName = name.Trim();
-        await JoinExistingAsync();
-        Refresh();
+        name = name.Trim();
+        if (!CanMove || name == Name) return;
+        Detach();
+        _typedName = name.Length == 0 ? null : name;
+        await PlaceAsync();
     }
 
     public async Task SetBaseFolderAsync(string folder)
     {
-        State.BaseFolder = folder;
+        folder = folder.Trim().Trim('"');
+        if (!CanMove || folder.Length == 0 || (BaseFolder is { } now && PathIdentity.Equals(now, folder))) return;
+        if (!Path.IsPathFullyQualified(folder) || folder.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        {
+            Say(T("Scrivi il percorso intero della cartella, per esempio E:\\immagini.", "Write the whole path of the folder, for example E:\\images."), true);
+            return;
+        }
+        Detach();
+        State.BaseFolder = _typedBase = folder;
         Save();
+        await PlaceAsync();
+    }
+
+    /// <summary>Lets go of the project proposed by its target, keeping the name and the place that were on screen.</summary>
+    private void Detach()
+    {
+        _keepApart = null;
+        if (Existing is null) return;
+        _typedName ??= Name;
+        _typedBase = BaseFolder;
+        Existing = null;
+        _joined = false;
+        _detached = true;
+    }
+    private bool _detached;
+
+    private async Task PlaceAsync()
+    {
+        Say("");
+        // The frames on screen include the copies of the project just left: they have to be read again.
+        if (_detached) { _detached = false; await ReadAsync(); return; }
         await JoinExistingAsync();
+        Refresh();
+    }
+
+    public void SetResultsFolder(bool create, string name)
+    {
+        name = name.Trim();
+        if (create == State.CreatePixInsightOutputFolder && name == State.PixInsightOutputFolderName) return;
+        State.CreatePixInsightOutputFolder = create;
+        if (name.Length > 0) State.PixInsightOutputFolderName = name;
+        Save();
         Refresh();
     }
 
@@ -152,10 +198,13 @@ public sealed partial class ProjectSession
     public async Task KeepApartAsync()
     {
         if (Existing is null) return;
-        _keepApart = Existing.Root;
-        Existing = null;
-        var number = 2;
+        var root = Existing.Root;
+        _typedBase = BaseFolder;
         var name = Name;
+        Existing = null;
+        _joined = false;
+        _keepApart = root;
+        var number = 2;
         while (BaseFolder is { } parent && Directory.Exists(Path.Combine(parent, ProjectExporter.FolderName($"{name} {number}")))) number++;
         _typedName = $"{name} {number}";
         await ReadAsync();
@@ -167,7 +216,8 @@ public sealed partial class ProjectSession
         Sources.Clear();
         _excluded.Clear();
         _frames = [];
-        _typedName = _keepApart = null;
+        _typedName = _typedBase = _keepApart = null;
+        _joined = false;
         _created = null;
         Existing = null;
         Analysis = null;
@@ -296,11 +346,13 @@ public sealed partial class ProjectSession
     private async Task JoinExistingAsync()
     {
         if (Existing is not null || Lights.Count == 0 || FolderName is not { } folder) return;
-        var candidates = State.RecentProjects.Where(root => string.Equals(Path.GetFileName(root), folder, StringComparison.OrdinalIgnoreCase));
+        // A place chosen for this project is an order: a project of the same name somewhere else does not override it.
+        var candidates = _typedBase is not null ? [] : State.RecentProjects.Where(root => string.Equals(Path.GetFileName(root), folder, StringComparison.OrdinalIgnoreCase));
         if (BaseFolder is { } parent) candidates = candidates.Append(Path.Combine(parent, folder)).Append(Path.Combine(parent, Name, folder));
         var root = candidates.FirstOrDefault(path => !PathIdentity.Equals(path, _keepApart) && ExistingProject.IsProject(path));
         if (root is null) return;
         Existing = await ExistingProject.OpenAsync(root, Settings, cache: _cache);
+        _joined = true;
         if (IsReading) _version++;
         else await ReadAsync();
     }
@@ -321,7 +373,7 @@ public sealed partial class ProjectSession
     public FilterIdentity FilterOf(FrameMetadata frame)
     {
         var camera = EquipmentRecognizer.Camera(frame.RawCameraName ?? frame.Camera.Value);
-        return FilterRecognizer.Recognize(frame.RawFilterName ?? frame.FilterName.Value, camera.IsColor, WheelFor(PhysicalFilterResolver.CameraKey(frame)));
+        return FilterRecognizer.Recognize(frame.FilterName.HasOverride ? frame.FilterName.Value : frame.RawFilterName ?? frame.FilterName.Value, camera.IsColor, WheelFor(PhysicalFilterResolver.CameraKey(frame)));
     }
 
     /// <summary>What a name on the wheel really is, for this camera in every project; null goes back to the automatic answer.</summary>
@@ -329,7 +381,7 @@ public sealed partial class ProjectSession
     {
         var camera = PhysicalFilterResolver.CameraKey(frame);
         if (!State.FilterWheelProfiles.TryGetValue(camera, out var wheel)) State.FilterWheelProfiles[camera] = wheel = new(StringComparer.OrdinalIgnoreCase);
-        var name = FilterRecognizer.Normalize(frame.RawFilterName ?? frame.FilterName.Value ?? "");
+        var name = FilterRecognizer.Normalize((frame.FilterName.HasOverride ? frame.FilterName.Value : frame.RawFilterName ?? frame.FilterName.Value) ?? "");
         if (catalogId is null) wheel.Remove(name); else wheel[name] = catalogId;
         Save();
         await ReadAsync();
@@ -383,6 +435,25 @@ public sealed partial class ProjectSession
         }
     }
 
+    /// <summary>Corrects what the files say about themselves; the files stay as they are.</summary>
+    public async Task CorrectAsync(IEnumerable<FrameMetadata> frames, Action<FrameOverrides> change)
+    {
+        foreach (var frame in frames)
+        {
+            if (!State.Overrides.TryGetValue(frame.Path, out var value)) value = new();
+            change(value);
+            if (value.IsEmpty) State.Overrides.Remove(frame.Path); else State.Overrides[frame.Path] = value;
+        }
+        Save();
+        await ReadAsync();
+    }
+
+    public async Task ReadFromScratchAsync()
+    {
+        _cache.Clear();
+        await ReadAsync();
+    }
+
     public void Include(IEnumerable<FrameMetadata> lights, bool include)
     {
         foreach (var light in lights) if (include) _excluded.Remove(light.Path); else _excluded.Add(light.Path);
@@ -403,17 +474,17 @@ public sealed partial class ProjectSession
         catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException) { return null; }
     }
 
-    private ProjectPlan BuildPlan() => ProjectExporter.BuildPlan(FolderName!, BaseFolder!, Analysis!.Without(_excluded), pixInsightOutputFolderName: "PixInsight Output");
+    private ProjectPlan BuildPlan() => ProjectExporter.BuildPlan(FolderName!, BaseFolder!, Analysis!.Without(_excluded), pixInsightOutputFolderName: State.CreatePixInsightOutputFolder ? State.PixInsightOutputFolderName : null);
 
-    public async Task CreateAsync(IProgress<ExportProgress> progress, CancellationToken cancellationToken)
+    public async Task CreateAsync(IProgress<ExportProgress> progress, ExportExecutionControl control, CancellationToken cancellationToken)
     {
         using var operation = _log.BeginOperation("Creazione progetto", "AF-EXPORT-START", "Copia avviata");
         try
         {
             var plan = BuildPlan();
-            var options = new ExportPreflightOptions(SourceRoots: Sources.Where(Directory.Exists).ToList());
+            var options = new ExportPreflightOptions(State.ExportMarginPercent, (long)(State.ExportMinimumReserveGiB * 1024 * 1024 * 1024), SourceRoots: Sources.Where(Directory.Exists).ToList());
             Directory.CreateDirectory(BaseFolder!);
-            var output = await Task.Run(() => ProjectExporter.ExecuteAsync(plan, progress, cancellationToken, preflightOptions: options), cancellationToken);
+            var output = await Task.Run(() => ProjectExporter.ExecuteAsync(plan, progress, cancellationToken, control, preflightOptions: options), cancellationToken);
             await Task.Run(() => WbppInstanceGenerator.Generate(plan), cancellationToken);
             _created = plan;
             CreatedRoot = output;

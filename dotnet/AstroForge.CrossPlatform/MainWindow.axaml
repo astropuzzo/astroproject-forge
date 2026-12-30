@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="using:AstroForge.CrossPlatform" xmlns:p="using:AstroForge.CrossPlatform.Project"
         x:Class="AstroForge.CrossPlatform.MainWindow" Title="AstroProject Forge" Icon="/Assets/astroforge.ico"
-        Width="1380" Height="860" MinWidth="980" MinHeight="620" WindowStartupLocation="CenterScreen" DragDrop.AllowDrop="True">
+        Width="1380" Height="860" MinWidth="1000" MinHeight="680" WindowStartupLocation="CenterScreen" DragDrop.AllowDrop="True">
   <Panel Background="{StaticResource Ground}">
 
     <!-- Start: your last photograph, and one thing to do. -->
@@ -30,22 +30,34 @@
       </Grid>
     </Panel>
 
-    <Grid x:Name="ProjectPage" ColumnDefinitions="412,*">
+    <Grid x:Name="ProjectPage" ColumnDefinitions="440,*">
 
       <!-- The project. -->
       <Border Background="{StaticResource Surface}">
         <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
-          <StackPanel Orientation="Horizontal" Margin="20,16,20,0">
+          <StackPanel Orientation="Horizontal" Margin="20,12,20,0">
             <Button x:Name="NewButton" Classes="plain" Click="New_Click" ToolTip.Tip="Ctrl+N" Content="{l:T It='‹ Progetti', En='‹ Projects'}"/>
           </StackPanel>
-          <StackPanel Grid.Row="1" Margin="28,18,28,18">
-            <TextBox x:Name="NameBox" FontSize="24" FontWeight="SemiBold" Padding="6,2" Margin="-6,0,0,0" BorderThickness="0" Background="Transparent" MaxLength="100" LostFocus="Name_LostFocus" KeyDown="Name_KeyDown"
-                     PlaceholderText="{l:T It='Nome del progetto', En='Project name'}" AutomationProperties.Name="{l:T It='Nome del progetto', En='Project name'}"/>
-            <TextBlock x:Name="Hours" Classes="big" Margin="-3,10,0,0"/>
-            <TextBlock x:Name="Summary" Classes="quiet" Margin="0,4,0,0"/>
-            <Border x:Name="JoinedBar" Margin="0,14,0,0"><StackPanel Orientation="Horizontal" Spacing="4">
-              <TextBlock x:Name="JoinedText" VerticalAlignment="Center"/>
-              <Button Classes="plain" Click="KeepApart_Click" Content="{l:T It='Tieni separato', En='Keep separate'}"/></StackPanel></Border>
+          <StackPanel Grid.Row="1" Margin="28,10,28,14">
+            <Grid ColumnDefinitions="96,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
+              <TextBlock Text="{l:T It='Nome', En='Name'}" VerticalAlignment="Center"/>
+              <TextBox Grid.Column="1" Grid.ColumnSpan="2" x:Name="NameBox" FontSize="16" FontWeight="SemiBold" MaxLength="100" LostFocus="Field_LostFocus" KeyDown="Field_KeyDown" TextChanged="Field_TextChanged"
+                       PlaceholderText="{l:T It='Nome del progetto', En='Project name'}" AutomationProperties.Name="{l:T It='Nome del progetto', En='Project name'}"/>
+              <TextBlock Grid.Row="1" Text="{l:T It='Salva in', En='Save in'}" VerticalAlignment="Center"/>
+              <TextBox Grid.Row="1" Grid.Column="1" x:Name="PlaceBox" LostFocus="Field_LostFocus" KeyDown="Field_KeyDown" TextChanged="Field_TextChanged"
+                       PlaceholderText="{l:T It='Cartella di destinazione', En='Destination folder'}" AutomationProperties.Name="{l:T It='Cartella di destinazione', En='Destination folder'}"/>
+              <Button Grid.Row="1" Grid.Column="2" x:Name="PlaceButton" Margin="8,0,0,0" Click="Place_Click" Content="{l:T It='Sfoglia', En='Browse'}"/>
+              <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,-3,0,2"><TextBlock x:Name="PlaceText" Classes="quiet small" TextTrimming="PrefixCharacterEllipsis"/><TextBlock x:Name="FreeText" Classes="quiet small"/></StackPanel>
+              <CheckBox Grid.Row="3" x:Name="ResultsCheck" MinWidth="0" Click="Results_Click" Content="{l:T It='Risultati', En='Results'}" ToolTip.Tip="{l:T It='Crea nel progetto una cartella dove WBPP scrive i risultati', En='Make a folder inside the project where WBPP writes its results'}"/>
+              <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" x:Name="ResultsBox" LostFocus="Results_LostFocus" KeyDown="Field_KeyDown" MaxLength="100" AutomationProperties.Name="{l:T It='Cartella dei risultati di PixInsight', En='PixInsight results folder'}"/>
+            </Grid>
+            <Border x:Name="JoinedBar" Background="{StaticResource Raised}" CornerRadius="6" Padding="12,4,4,4" Margin="0,10,0,0"><Grid ColumnDefinitions="*,Auto">
+              <TextBlock x:Name="JoinedText" VerticalAlignment="Center" TextWrapping="Wrap"/>
+              <Button Grid.Column="1" x:Name="ApartButton" Classes="plain" Foreground="{StaticResource Ink}" Click="KeepApart_Click" Content="{l:T It='Creane uno nuovo', En='Make a new one'}"/></Grid></Border>
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" Margin="0,14,0,0">
+              <TextBlock x:Name="Hours" Classes="big"/>
+              <TextBlock Grid.Column="1" x:Name="Summary" Classes="quiet" VerticalAlignment="Bottom" Margin="0,0,0,7"/>
+            </Grid>
           </StackPanel>
           <ListBox Grid.Row="2" x:Name="Rows" Classes="nights" SelectionChanged="Rows_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{l:T It='Notti', En='Nights'}">
             <ListBox.ItemTemplate><DataTemplate x:DataType="p:NightRow">
@@ -67,20 +79,20 @@
                     <Button Classes="cell" Classes.ask="{Binding Dark.NeedsYou}" Tag="{Binding Dark}" Content="{Binding Dark.Text}" ToolTip.Tip="{Binding Dark.Tip}" Click="Cell_Click"/>
                     <Button Classes="cell" Classes.ask="{Binding Bias.NeedsYou}" Tag="{Binding Bias}" Content="{Binding Bias.Text}" ToolTip.Tip="{Binding Bias.Tip}" Click="Cell_Click"/>
                   </WrapPanel>
-                  <CheckBox Grid.Column="1" IsChecked="{Binding Included, Mode=OneWay}" Click="Include_Click" MinWidth="0" MinHeight="24" Height="26" Padding="0" AutomationProperties.Name="{Binding Spoken}" ToolTip.Tip="{l:T It='Metti nel progetto', En='Put in the project'}"/>
+                  <CheckBox Grid.Column="1" IsChecked="{Binding Included, Mode=OneWay}" Click="Include_Click" MinWidth="0" MinHeight="24" Height="32" Margin="0,-5" Padding="0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Spoken}" ToolTip.Tip="{l:T It='Metti nel progetto', En='Put in the project'}"/>
                 </Grid>
               </StackPanel>
             </DataTemplate></ListBox.ItemTemplate>
           </ListBox>
-          <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="20,6,20,6">
+          <StackPanel Grid.Row="3" x:Name="SourceButtons" Orientation="Horizontal" Margin="20,6,20,6">
             <Button Classes="plain" Click="AddFolder_Click" Content="{l:T It='+ Aggiungi cartella', En='+ Add folder'}"/>
             <Button x:Name="SourcesButton" Classes="plain" Click="Sources_Click"/>
+            <Button x:Name="DataButton" Classes="plain" Click="Data_Click" ToolTip.Tip="{l:T It='Gain, offset, temperatura, filtro e notte delle pose selezionate', En='Gain, offset, temperature, filter and night of the selected frames'}" Content="{l:T It='Correggi dati', En='Correct data'}"/>
           </StackPanel>
           <Border Grid.Row="4" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="28,16,28,22">
             <StackPanel Spacing="10">
               <TextBlock x:Name="FooterText" TextWrapping="Wrap"/>
               <ProgressBar x:Name="Bar" Height="4" MinHeight="4" MinWidth="0" Maximum="1"/>
-              <Grid x:Name="PlaceLine" ColumnDefinitions="*,Auto"><TextBlock x:Name="PlaceText" Classes="quiet small" VerticalAlignment="Center" TextTrimming="PrefixCharacterEllipsis"/><Button Grid.Column="1" x:Name="PlaceButton" Classes="plain" FontSize="12.5" MinHeight="26" Padding="8,2" Margin="0,0,-8,0" Click="Place_Click" Content="{l:T It='Cambia', En='Change'}"/></Grid>
               <Grid ColumnDefinitions="*,Auto">
                 <Button x:Name="MainButton" Classes="main" HorizontalAlignment="Stretch" Click="Main_Click"/>
                 <Button Grid.Column="1" x:Name="SecondButton" MinHeight="48" Margin="8,0,0,0" Click="Second_Click"/>
