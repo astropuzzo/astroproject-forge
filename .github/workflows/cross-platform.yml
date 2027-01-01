@@ -107,6 +107,8 @@ jobs:
           rmdir publish
           chmod +x "AstroProject Forge.app/Contents/MacOS/AstroProjectForge"
           mkdir -p "AstroProject Forge.app/Contents/Resources" icon.iconset
+          # Everything beside the executable is signed as code: a text belongs in Resources.
+          mv "AstroProject Forge.app/Contents/MacOS/Licenses" "AstroProject Forge.app/Contents/Resources/"
           cp assets/astroforge-512.png icon-base.png
           for size in 16 32 128 256 512; do
             sips -z $size $size icon-base.png --out "icon.iconset/icon_${size}x${size}.png" >/dev/null
