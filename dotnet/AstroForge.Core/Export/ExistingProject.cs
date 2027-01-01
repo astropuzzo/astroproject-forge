@@ -38,7 +38,8 @@ public sealed record ExistingProject(string Root, string Name, IReadOnlyList<Fra
             if (Text(file, "source") is { Length: > 0 } source) known.Add(source);
         }
 
-        var frames = await new ProjectScanner().ScanAsync(records.Keys, settings, null, cancellationToken, cache);
+        // Whatever was put in the project stays in it, even frames that would be left out of a folder today.
+        var frames = await new ProjectScanner().ScanAsync(records.Keys, settings, null, cancellationToken, cache, keepProcessed: true);
         foreach (var frame in frames)
             if (records[frame.Path].TryGetProperty("metadata", out var metadata)) Restore(frame, metadata);
         return new(root, Text(document, "project_name") ?? Path.GetFileName(root), frames, known, missing);

@@ -1,5 +1,6 @@
 using AstroForge.Core.IO;
 using Avalonia;
+using Avalonia.Media;
 
 namespace AstroForge.CrossPlatform;
 
@@ -14,5 +15,8 @@ internal static class Program
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace();
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont()
+        // Inter stands in for what the interface typeface lacks: Greek letters and the signs of arcminutes and arcseconds.
+        .With(new FontManagerOptions { DefaultFamilyName = "avares://AstroProjectForge/Assets/Fonts#Forge Sans", FontFallbacks = [new FontFallback { FontFamily = new("fonts:Inter#Inter") }] })
+        .LogToTrace();
 }

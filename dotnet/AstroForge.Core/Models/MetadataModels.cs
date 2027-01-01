@@ -64,8 +64,12 @@ public sealed class MetadataField<T>
 public sealed class FrameMetadata
 {
     public required string Path { get; init; }
+    /// <summary>Size of the file in bytes, as the folder listing gave it; 0 when the frame was not read from a folder.</summary>
+    public long Length { get; set; }
     public FrameKind Kind { get; set; }
     public bool IsMaster { get; set; }
+    /// <summary>Already calibrated, debayered or registered by PixInsight or Siril: a step of an earlier project, not a frame to start from.</summary>
+    public bool IsProcessed { get; set; }
     public int? ConfiguredLibraryPriority { get; set; }
     public MetadataField<string?> ObjectName { get; } = new();
     public MetadataField<string?> FilterName { get; } = new();

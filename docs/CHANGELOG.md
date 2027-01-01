@@ -1,5 +1,47 @@
 # AstroProject Forge — note di rilascio
 
+## 2.1.0 — 1 gennaio 2027
+
+L’app torna a fare una cosa sola, e meglio: mettere in ordine le sessioni dello stesso soggetto, dare a ognuna i suoi Master e preparare il progetto per PixInsight. Adesso lo fa davanti ai tuoi occhi.
+
+**La mappa**
+
+- Il progetto è una mappa: le notti in fila con la loro Luna, un filtro per riga, e ogni posa è una scia di luce lunga quanto la sua esposizione. L’altezza di una notte sono le sue ore.
+- Sotto le notti stanno i Flat, i Dark e i Bias che le calibrano, lunghi quanto le notti che servono. Quello che manca lascia un posto vuoto in ambra, e si sistema lì; **Mostra** ti ci porta, anche quando è fuori vista.
+- Passando su una notte si accendono i suoi Flat, Dark e Bias, con il motivo per cui sono stati scelti. Un clic la apre di fianco, con i suoi file.
+- Mentre legge, i file girano attorno al polo come in uno startrail e si aprono nei colori del filtro riconosciuto; poi ognuno vola nella sua notte. Durante la copia ogni posa si riaccende quando è stata copiata e verificata.
+- Un clic salta l’animazione. Si spengono in **Impostazioni**, e seguono quello che hai scelto in Windows.
+- **Elenco** mostra lo stesso progetto come cartelle, sessioni e file.
+
+**Riconosce di più**
+
+- Più soggetti nella stessa cartella diventano un progetto ciascuno. “m51”, “M 51” e “Messier 51” sono lo stesso, “M 81-82” e “M 65-66” no, e una notte senza nome prende quello dell’oggetto puntato.
+- Puoi trascinare un archivio intero: un elenco mostra ogni soggetto con le sue ore per filtro.
+- Se il filtro non è scritto nel file lo prende dalla cartella (`FILTER_HOO`, `Ha\Flat`). Se file e cartella dicono due filtri diversi lo chiede, con le due risposte pronte.
+- Dei Flat segnati con il filtro sbagliato, o senza filtro, si usano con un clic.
+- Le copie già lavorate da PixInsight o Siril non contano più come pose: una cartella passata per WBPP risultava quattro volte più grande.
+- I Flat sono quelli della notte giusta anche quando N.I.N.A. scrive rotazione 0 perché il rotatore era spento. Un Master Flat non prende il posto dei Flat da cui è nato, e uno di mesi prima non vale più di quelli del giorno dopo.
+- Se fra le pose e i loro Flat la camera è stata ruotata, la mappa scrive di quanto.
+- Cartelle come “Deep Sky”, “S2” o “All Projects” non vengono più lette come filtri.
+- Una focale corretta a mano vale solo per il telescopio di cui parlavi: le riprese a 600 mm non risultano più a 800.
+- Quando un Dark manca, l’app dice che cosa serve e perché, per esempio che il sensore non era raffreddato, e lascia fuori quella posa con un clic.
+
+**Tornano dalla 1.14, più leggeri**
+
+Lo spettro di ogni filtro, il campo inquadrato con la Luna in scala, le ore per filtro e lo schema dei Dark che hai e di quelli da riprendere, in **Libreria Master**.
+
+**Pagina iniziale**
+
+I progetti che hai creato, con le ore per filtro. Ogni scia del cielo dietro è un’ora di luce che hai raccolto.
+
+**Anche su uno schermo piccolo**
+
+La finestra si adatta allo schermo, e quando è bassa lascia alle notti più spazio. Si usa per intero da un portatile con il testo ingrandito o collegandosi da un tablet.
+
+**Che cosa non c’è più**
+
+L’anteprima delle pose e la striscia della nitidezza della 2.0.0: l’app non giudica le immagini, le mette in ordine.
+
 ## 2.0.0 — 30 dicembre 2026
 
 L’app è rifatta da zero: una finestra sola al posto di quattro passi e cinque strumenti.

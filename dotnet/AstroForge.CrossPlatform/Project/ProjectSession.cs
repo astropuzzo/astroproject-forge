@@ -8,48 +8,78 @@ using AstroForge.Core.IO;
 using AstroForge.Core.Models;
 using AstroForge.Core.Scanning;
 using AstroForge.Core.Sessions;
+using AstroForge.Core.Targets;
 using AstroForge.Core.Validation;
 using AstroForge.Core.Wbpp;
 using static AstroForge.CrossPlatform.Text;
 
 namespace AstroForge.CrossPlatform.Project;
 
+/// <summary>One of the objects found in the folders, as the switch above the nights shows it.</summary>
+public sealed record TargetChoice(string Key, string Name, double Seconds, int Lights, bool Chosen, bool Made)
+{
+    public string Hours => UiFormat.Duration(Seconds);
+}
+
 /// <summary>
-/// The project on screen: the folders of images, what was read from them, the choices made, and the folder it becomes.
+/// The project on screen: the folders of images, what was read from them, the choices made, and the folder it becomes. Folders often hold
+/// more than one object; each is a project of its own, and one at a time is on screen.
 /// Knows nothing of windows; <see cref="Changed"/> says that everything shown should be read again.
 /// </summary>
-public sealed partial class ProjectSession
+public sealed class ProjectSession
 {
+    /// <summary>What was decided for one object.</summary>
+    private sealed class Choices
+    {
+        public string? Name, Base, KeepApart, Created;
+        public ProjectPlan? Plan;
+        public bool Made;
+    }
     private readonly StructuredEventLog _log = new();
     private readonly JsonHeaderCache _cache = new();
     private readonly HashSet<string> _excluded = new(PathIdentity.Comparer);
+    private readonly Dictionary<string, Choices> _choices = [];
     private IReadOnlyList<FrameMetadata> _frames = [];
-    private string? _typedName;
-    private string? _typedBase;
+    private IReadOnlyList<LightCalibrationAnalysis> _lights = [];
+    private string? _target;
+    /// <summary>Another object has been chosen and is being read: until it is here, the one on screen stays whole.</summary>
+    private string? _wanted;
+    private Choices? _carried;
     private bool _joined;
-    private string? _keepApart;
     private int _version;
     private Task? _reading;
-    private ProjectPlan? _created;
 
     public ProjectSession(AppState state) => State = state;
 
     public event Action? Changed;
+    /// <summary>Images read so far, with what was found in them since the last time.</summary>
+    public event Action<ScanProgress>? Read;
     public AppState State { get; }
     public List<string> Sources { get; } = [];
     public ExistingProject? Existing { get; private set; }
+    /// <summary>Everything read, whatever the object: Flats and Masters serve them all.</summary>
     public ProjectAnalysis? Analysis { get; private set; }
+    public IReadOnlyList<TargetGroup> Targets { get; private set; } = [];
+    public TargetGroup? Target => _target == Together ? new(Together, "", Targets.SelectMany(target => target.Lights).ToList(), null, null, false) : Targets.FirstOrDefault(target => target.Key == _target) ?? Targets.FirstOrDefault();
+    /// <summary>Stands for every object at once: one project for all of them, told apart in WBPP by the TARGET keyword.</summary>
+    private const string Together = "*";
+    /// <summary>The folders held files PixInsight had already worked on; they were left out.</summary>
+    public bool LeftProcessedOut { get; private set; }
     public IReadOnlyList<InstrumentProfile> Gear { get; private set; } = [];
+    /// <summary>Frames that name a filter and are kept in the folder of another: worth a question.</summary>
+    public IReadOnlyList<FilterDoubt> Doubts { get; private set; } = [];
     public int LibraryMasters { get; private set; }
     public bool IsReading { get; private set; }
     public double Progress { get; private set; }
     /// <summary>One sentence about the last thing that happened, when there is something to say.</summary>
     public string Notice { get; private set; } = "";
     public bool NoticeIsProblem { get; private set; }
-    public string? CreatedRoot { get; private set; }
+    public string? CreatedRoot { get => Mine.Created; private set => Mine.Created = value; }
+    private Choices Mine => _choices.TryGetValue(_target ?? "", out var choices) ? choices : _choices[_target ?? ""] = new();
 
     public bool IsEmpty => Sources.Count == 0 && Existing is null;
-    public IReadOnlyList<LightCalibrationAnalysis> Lights => Analysis?.Lights ?? [];
+    /// <summary>The Lights of the object on screen.</summary>
+    public IReadOnlyList<LightCalibrationAnalysis> Lights => _lights;
     public IReadOnlyList<LightCalibrationAnalysis> KeptLights => Lights.Where(item => !_excluded.Contains(item.Light.Path)).ToList();
     public int Open => KeptLights.Count(item => !(item.Flat.IsAccepted && item.Dark.IsAccepted && item.Bias.IsAccepted));
     public bool CanCreate => !IsReading && KeptLights.Count > 0 && Open == 0 && FolderName is not null && BaseFolder is not null && CreatedRoot is null;
@@ -57,19 +87,27 @@ public sealed partial class ProjectSession
     public int NewLights => KeptLights.Count(item => IsNew(item.Light));
     public bool IsExcluded(FrameMetadata frame) => _excluded.Contains(frame.Path);
 
+    public IReadOnlyList<TargetChoice> TargetChoices => Targets.Select(target => new TargetChoice(target.Key, target.Name.Length > 0 ? TargetName.Display(target.Name) : T("Senza nome", "No name"), target.Seconds, target.Lights.Count,
+        target.Key == (_wanted ?? Target?.Key), IsMade(target.Key))).Concat(Targets.Count > 1 && Existing is null ? [new TargetChoice(Together, T("Tutti insieme", "All together"), Targets.Sum(target => target.Seconds), Targets.Sum(target => target.Lights.Count), (_wanted ?? _target) == Together, IsMade(Together))] : []).ToList();
+    /// <summary>The files are being read for another object of the same folders, not for the first time.</summary>
+    public bool IsSwitching { get; private set; }
+    private bool IsMade(string key) => _choices.TryGetValue(key, out var choices) && choices.Made;
+
+    /// <summary>Puts another object of the same folders on screen. Each keeps its own name, place and Lights left out.</summary>
+    public async Task ChooseTargetAsync(string key)
+    {
+        if (key == (_wanted ?? _target)) return;
+        (_wanted, IsSwitching) = (key, true);
+        await ReadAsync();
+    }
+
     // ---- Name and place ----
 
-    public string Name => Existing?.Name.Replace('_', ' ') ?? _typedName ?? SuggestedName;
-    private string SuggestedName => Lights.Select(item => TargetOf(item.Light)).Where(name => !string.IsNullOrEmpty(name))
-        .GroupBy(name => name, StringComparer.OrdinalIgnoreCase).OrderByDescending(group => group.Count()).Select(group => group.Key).FirstOrDefault() ?? "";
+    public string Name => Existing?.Name.Replace('_', ' ') ?? Mine.Name ?? Target?.Name ?? "";
+    /// <summary>The name was not in the files: it comes from where the telescope was pointing.</summary>
+    public bool NamedBySky => Existing is null && Mine.Name is null && Target?.NamedBySky == true;
 
-    // ASIAIR writes no OBJECT: the target is only in the file name ("Light_M 31_300.0s_Bin1_…").
-    [System.Text.RegularExpressions.GeneratedRegex(@"^Light_(.+?)_\d+(?:\.\d+)?m?s_", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
-    private static partial System.Text.RegularExpressions.Regex AsiairName();
-    private static string? TargetOf(FrameMetadata light) => light.ObjectName.Value?.Trim() is { Length: > 0 } target ? target
-        : AsiairName().Match(light.FileName) is { Success: true } match ? match.Groups[1].Value : null;
-
-    public string? BaseFolder => Existing is { } project ? Path.GetDirectoryName(project.Root) : _typedBase ?? State.BaseFolder;
+    public string? BaseFolder => Existing is { } project ? Path.GetDirectoryName(project.Root) : Mine.Base ?? State.BaseFolder;
     /// <summary>A project that was opened, or just made, stays where it is. One found by its target is only a proposal.</summary>
     public bool CanMove => (Existing is null || _joined) && CreatedRoot is null;
     /// <summary>The project already exists and these images join it because the target is the same.</summary>
@@ -90,7 +128,7 @@ public sealed partial class ProjectSession
         name = name.Trim();
         if (!CanMove || name == Name) return;
         Detach();
-        _typedName = name.Length == 0 ? null : name;
+        Mine.Name = name.Length == 0 ? null : name;
         await PlaceAsync();
     }
 
@@ -104,7 +142,7 @@ public sealed partial class ProjectSession
             return;
         }
         Detach();
-        State.BaseFolder = _typedBase = folder;
+        State.BaseFolder = Mine.Base = folder;
         Save();
         await PlaceAsync();
     }
@@ -112,10 +150,10 @@ public sealed partial class ProjectSession
     /// <summary>Lets go of the project proposed by its target, keeping the name and the place that were on screen.</summary>
     private void Detach()
     {
-        _keepApart = null;
+        Mine.KeepApart = null;
         if (Existing is null) return;
-        _typedName ??= Name;
-        _typedBase = BaseFolder;
+        (Mine.Name, Mine.Base) = (Mine.Name ?? Name, BaseFolder);
+        _carried = Mine;
         Existing = null;
         _joined = false;
         _detached = true;
@@ -158,7 +196,8 @@ public sealed partial class ProjectSession
             Say(T("Qui servono cartelle, o file FITS e XISF.", "This needs folders, or FITS and XISF files."), true);
             return;
         }
-        if (CreatedRoot is not null) await StartFromCreatedAsync();
+        // With other objects still waiting in the same folders, what is dropped joins them.
+        if (CreatedRoot is not null && Targets.Count == 1) await StartFromCreatedAsync();
         foreach (var path in plan.Paths)
             if (target == DropTarget.MasterLibrary) AddLibrary(path);
             else if (!Sources.Contains(path, PathIdentity.Comparer)) Sources.Add(path);
@@ -199,14 +238,15 @@ public sealed partial class ProjectSession
     {
         if (Existing is null) return;
         var root = Existing.Root;
-        _typedBase = BaseFolder;
+        Mine.Base = BaseFolder;
         var name = Name;
         Existing = null;
         _joined = false;
-        _keepApart = root;
+        Mine.KeepApart = root;
         var number = 2;
         while (BaseFolder is { } parent && Directory.Exists(Path.Combine(parent, ProjectExporter.FolderName($"{name} {number}")))) number++;
-        _typedName = $"{name} {number}";
+        Mine.Name = $"{name} {number}";
+        _carried = Mine;
         await ReadAsync();
     }
 
@@ -215,14 +255,19 @@ public sealed partial class ProjectSession
         _version++;
         Sources.Clear();
         _excluded.Clear();
+        _choices.Clear();
         _frames = [];
-        _typedName = _typedBase = _keepApart = null;
+        _lights = [];
+        _target = _wanted = null;
+        _carried = null;
         _joined = false;
-        _created = null;
         Existing = null;
         Analysis = null;
+        Targets = [];
         Gear = [];
-        CreatedRoot = null;
+        Doubts = [];
+        LeftProcessedOut = false;
+        Forget();
         Notice = "";
         NoticeIsProblem = false;
     }
@@ -241,8 +286,9 @@ public sealed partial class ProjectSession
         if (!Directory.Exists(path)) return null;
         try
         {
+            // Only a folder made for that project: a folder of many things that happens to hold one project is a folder of images.
             var inside = Directory.EnumerateDirectories(path).Where(ExistingProject.IsProject).Take(2).ToList();
-            return inside.Count == 1 ? inside[0] : null;
+            return inside.Count == 1 && TargetName.Key(Path.GetFileName(inside[0])) == TargetName.Key(Path.GetFileName(Path.TrimEndingDirectorySeparator(path))) ? inside[0] : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
     }
@@ -272,7 +318,7 @@ public sealed partial class ProjectSession
         IsReading = true;
         Notice = "";
         NoticeIsProblem = false;
-        CreatedRoot = null;
+        if (!IsSwitching) CreatedRoot = null;
         try
         {
             int version;
@@ -291,26 +337,34 @@ public sealed partial class ProjectSession
         }
         finally
         {
-            IsReading = false;
+            IsReading = IsSwitching = false;
             Refresh();
         }
     }
 
     private async Task ReadOnceAsync()
     {
-        if (IsEmpty) { _frames = []; Analysis = null; Gear = []; return; }
+        if (IsEmpty) { _frames = []; _lights = []; Analysis = null; Targets = []; Gear = []; Doubts = []; Forget(); return; }
         using var operation = _log.BeginOperation("Lettura", "AF-SCAN-START", "Lettura avviata");
         var settings = Settings;
         var libraries = State.MasterLibraries.Where(item => item.Enabled && Directory.Exists(item.Path)).OrderBy(item => item.Priority).ToList();
         var sources = Sources.ToList();
-        var progress = new Progress<ScanProgress>(item => { Progress = item.Total == 0 ? 0 : (double)item.Completed / item.Total; Refresh(); });
+        var version = _version;
+        var progress = new Progress<ScanProgress>(item =>
+        {
+            Progress = item.Total == 0 ? 0 : (double)item.Completed / item.Total;
+            if (version == _version) Read?.Invoke(item);
+            Refresh();
+        });
         // Enumerating a slow drive is synchronous: keep it off the interface thread.
-        var (images, masters) = await Task.Run(async () =>
+        var (images, masters, processed) = await Task.Run(async () =>
         {
             var scanner = new ProjectScanner();
             var found = await scanner.ScanAsync(sources, settings, progress, cache: _cache);
-            return (found, await scanner.ScanAsync(libraries.Select(item => item.Path), settings, cache: _cache));
+            var leftOut = scanner.LastProcessedFiles > 0 || scanner.LastSkippedSteps;
+            return (found, await scanner.ScanAsync(libraries.Select(item => item.Path), settings, cache: _cache), leftOut);
         });
+        LeftProcessedOut = processed;
 
         // A folder that holds nothing but Masters is a library: it is worth remembering for every project.
         foreach (var source in sources.Where(Directory.Exists))
@@ -323,46 +377,95 @@ public sealed partial class ProjectSession
             Say(T($"“{Path.GetFileName(source)}” contiene solo Master: ora è la tua libreria.", $"“{Path.GetFileName(source)}” holds only masters: it is now your library."));
         }
 
-        var known = Existing?.KnownSources;
+        // The project of the object being left goes with it; the new one may have a project of its own.
+        var (wanted, leaving, existing) = (_wanted ?? _target, _wanted is not null, _wanted is null ? Existing : null);
+        var known = existing?.KnownSources;
         // The project is read again too: matching writes on the frames it is given.
-        if (Existing is { } project) Existing = await ExistingProject.OpenAsync(project.Root, settings, cache: _cache);
+        if (existing is not null) existing = await ExistingProject.OpenAsync(existing.Root, settings, cache: _cache);
         var fresh = images.Where(frame => known?.Contains(frame.Path) != true).ToList();
         foreach (var library in libraries) LibraryMetadataResolver.Apply(masters, library.Path, library.Priority);
-        _frames = (Existing?.Frames ?? []).Concat(masters).Concat(fresh).DistinctBy(frame => frame.Path, PathIdentity.Comparer).ToList();
+        _frames = (existing?.Frames ?? []).Concat(masters).Concat(fresh).DistinctBy(frame => frame.Path, PathIdentity.Comparer).ToList();
         foreach (var frame in _frames)
             if (State.Overrides.TryGetValue(frame.Path, out var saved)) { saved.ApplyTo(frame); FrameValidator.Revalidate(frame); }
         ProjectMetadataDefaultsResolver.Apply(_frames, new(State.ProjectDefaultGain, State.ProjectDefaultOffset, State.ProjectDefaultTemperatureC));
         LibraryMasters = masters.Count;
-        Match();
+        var (frames, excluded) = (_frames, _excluded.ToHashSet(PathIdentity.Comparer));
+        var (matched, plan) = await Task.Run(() => Match(frames, existing, wanted) is var result ? (result, PlanOf(result.Analysis, result.Lights, excluded)) : default);
+        (Existing, Analysis, Targets, _target, _lights, Gear, Doubts) = (existing, matched.Analysis, matched.Targets, matched.Target, matched.Lights, matched.Gear, matched.Doubts);
+        if (leaving) (_joined, CreatedRoot) = (false, null);
+        // Unless yet another one has been chosen in the meantime.
+        if (_wanted == wanted) _wanted = null;
+        Forget();
+        // Worked out beside the rest: on the interface thread it would stop what is moving.
+        if (excluded.SetEquals(_excluded)) (_planned, _isPlanned) = (plan, true);
+        // What was decided before letting a project go belongs to the images that stay.
+        if (_carried is { } carried) { _choices[_target ?? ""] = carried; _carried = null; }
         if (Lights.Count == 0 && sources.Count > 0 && Existing is null)
-            Say(images.Count == 0 ? T("Nessun file FITS o XISF in questa cartella.", "No FITS or XISF files in this folder.") : T("Nessun Light tra questi file.", "No Lights among these files."), true);
+            Say(images.Count == 0 && processed ? T("Qui ci sono solo file già elaborati da PixInsight o Siril: servono gli originali.", "There are only files PixInsight or Siril has already worked on here: the originals are needed.")
+                : images.Count == 0 ? T("Nessun file FITS o XISF in questa cartella.", "No FITS or XISF files in this folder.") : T("Nessun Light tra questi file.", "No Lights among these files."), true);
         else if (known is not null && images.Count > 0 && fresh.Count == 0)
             Say(T("Questi file sono già nel progetto.", "These files are already in the project."));
         operation.Complete("AF-SCAN-OK", $"Lettura completata: {_frames.Count} file, {Open} Light da completare");
         await JoinExistingAsync();
     }
 
-    /// <summary>A night whose target already has a project goes into it, unless told otherwise.</summary>
+    /// <summary>A night whose target already has a project goes into it, unless told otherwise. "m51" finds the project called "M 51".</summary>
     private async Task JoinExistingAsync()
     {
         if (Existing is not null || Lights.Count == 0 || FolderName is not { } folder) return;
         // A place chosen for this project is an order: a project of the same name somewhere else does not override it.
-        var candidates = _typedBase is not null ? [] : State.RecentProjects.Where(root => string.Equals(Path.GetFileName(root), folder, StringComparison.OrdinalIgnoreCase));
-        if (BaseFolder is { } parent) candidates = candidates.Append(Path.Combine(parent, folder)).Append(Path.Combine(parent, Name, folder));
-        var root = candidates.FirstOrDefault(path => !PathIdentity.Equals(path, _keepApart) && ExistingProject.IsProject(path));
-        if (root is null) return;
+        var (recent, parent, name, apart) = (Mine.Base is not null ? [] : State.RecentProjects.ToList(), BaseFolder, Name, Mine.KeepApart);
+        var key = TargetName.Key(name);
+        var root = await Task.Run(() =>
+        {
+            bool Fits(string path) => !PathIdentity.Equals(path, apart) && ExistingProject.IsProject(path);
+            IEnumerable<string> exact = parent is null ? [] : [Path.Combine(parent, folder), Path.Combine(parent, name, folder)];
+            return recent.Where(path => string.Equals(Path.GetFileName(path), folder, StringComparison.OrdinalIgnoreCase)).Concat(exact).FirstOrDefault(Fits)
+                // A name typed by hand is taken to the letter; one read from the files is recognised in any spelling.
+                ?? (Mine.Name is not null || key.Length == 0 ? null : recent.Concat(FoldersIn(parent)).FirstOrDefault(path => TargetName.Key(Path.GetFileName(path)) == key && Fits(path)));
+        });
+        if (root is null || Existing is not null) return;
         Existing = await ExistingProject.OpenAsync(root, Settings, cache: _cache);
         _joined = true;
         if (IsReading) _version++;
         else await ReadAsync();
     }
 
-    private void Match()
+    private static IEnumerable<string> FoldersIn(string? parent)
     {
-        PhysicalCameraResolver.Apply(_frames, EquipmentFor);
-        PhysicalFilterResolver.Apply(_frames, WheelFor);
-        Analysis = ProjectAnalyzer.Analyze(_frames);
-        Gear = InstrumentProfile.Setups(_frames).Select(setup => InstrumentProfile.Build(_frames, WheelFor, EquipmentFor, setup: setup)).OfType<InstrumentProfile>().ToList();
+        try { return parent is not null && Directory.Exists(parent) ? Directory.EnumerateDirectories(parent).ToList() : []; }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return []; }
+    }
+
+    private sealed record Matched(ProjectAnalysis Analysis, IReadOnlyList<TargetGroup> Targets, string? Target, IReadOnlyList<LightCalibrationAnalysis> Lights, IReadOnlyList<InstrumentProfile> Gear, IReadOnlyList<FilterDoubt> Doubts);
+
+    /// <summary>Everything that follows from the frames, worked out apart so that nothing half done is ever on screen.</summary>
+    private Matched Match(IReadOnlyList<FrameMetadata> all, ExistingProject? project, string? wanted)
+    {
+        PhysicalCameraResolver.Apply(all, EquipmentFor);
+        FolderFilterResolver.Apply(all);
+        PhysicalFilterResolver.Apply(all, WheelFor);
+        var analysis = ProjectAnalyzer.Analyze(all);
+        var lights = analysis.Lights.Select(item => item.Light);
+        var targets = project is null ? TargetGroups.Split(lights)
+            : TargetGroups.Split(lights, project.Name.Replace('_', ' '), frame => PathIdentity.IsWithin(frame.Path, project.Root), _joined ? wanted : null);
+        var together = project is null && wanted == Together && targets.Count > 1;
+        var target = project is not null ? targets[0] : targets.FirstOrDefault(item => item.Key == wanted) ?? targets.FirstOrDefault();
+        var mine = together ? targets.SelectMany(item => item.Lights).ToHashSet<FrameMetadata>(ReferenceEqualityComparer.Instance) : target?.Lights.ToHashSet<FrameMetadata>(ReferenceEqualityComparer.Instance) ?? [];
+        // The rigs of this object: another one of the same folders may have been shot with another telescope.
+        var frames = all.Where(frame => frame.Kind != FrameKind.Light || mine.Contains(frame)).ToList();
+        var homes = analysis.Lights.GroupBy(item => Path.GetDirectoryName(item.Light.Path) ?? "", PathIdentity.Comparer).Select(group => (Folder: group.Key, Mine: group.Any(item => mine.Contains(item.Light)))).ToList();
+        var gear = InstrumentProfile.Setups(frames).Where(setup => setup.Lights > 0).Select(setup => InstrumentProfile.Build(frames, WheelFor, EquipmentFor, setup: setup)).OfType<InstrumentProfile>().ToList();
+        var doubts = FolderFilterResolver.Doubts(frames).Where(doubt => doubt.Kind == FrameKind.Light || doubt.Frames.Select(flat => Path.GetDirectoryName(flat.Path)).Distinct().Any(IsNearMine)).ToList();
+        return new(analysis, targets, together ? Together : target?.Key, analysis.Lights.Where(item => mine.Contains(item.Light)).ToList(), gear, doubts);
+
+        // Flats belong to the Lights they are kept with: those of another object are asked about when that one is on screen.
+        bool IsNearMine(string? folder)
+        {
+            for (; !string.IsNullOrEmpty(folder); folder = Path.GetDirectoryName(folder))
+                if (homes.Where(home => PathIdentity.IsWithin(home.Folder, folder)).ToList() is { Count: > 0 } near) return near.Any(home => home.Mine);
+            return true;
+        }
     }
 
     private IReadOnlyDictionary<string, string>? WheelFor(string camera) => State.FilterWheelProfiles.GetValueOrDefault(camera);
@@ -374,6 +477,29 @@ public sealed partial class ProjectSession
     {
         var camera = EquipmentRecognizer.Camera(frame.RawCameraName ?? frame.Camera.Value);
         return FilterRecognizer.Recognize(frame.FilterName.HasOverride ? frame.FilterName.Value : frame.RawFilterName ?? frame.FilterName.Value, camera.IsColor, WheelFor(PhysicalFilterResolver.CameraKey(frame)));
+    }
+
+    /// <summary>A filter known only by its name, as a project lists it: read with the wheel of whichever camera has that name on it.</summary>
+    public FilterIdentity FilterNamed(string name) => FilterRecognizer.Recognize(name, false, State.FilterWheelProfiles.Values.FirstOrDefault(wheel => wheel.ContainsKey(FilterRecognizer.Normalize(name))));
+
+    /// <summary>The masters of the linked libraries, whether or not a project is open.</summary>
+    public Task<IReadOnlyList<FrameMetadata>> LibraryAsync() => Task.Run(async () =>
+    {
+        var libraries = State.MasterLibraries.Where(item => item.Enabled && Directory.Exists(item.Path)).OrderBy(item => item.Priority).ToList();
+        var masters = await new ProjectScanner().ScanAsync(libraries.Select(item => item.Path), Settings, cache: _cache);
+        foreach (var library in libraries) LibraryMetadataResolver.Apply(masters, library.Path, library.Priority);
+        ProjectMetadataDefaultsResolver.Apply(masters, new(State.ProjectDefaultGain, State.ProjectDefaultOffset, State.ProjectDefaultTemperatureC));
+        return masters;
+    });
+
+    /// <summary>What was read under a folder.</summary>
+    public IReadOnlyList<FrameMetadata> FramesIn(string folder) => _frames.Where(frame => PathIdentity.Equals(frame.Path, folder) || PathIdentity.IsWithin(frame.Path, folder)).ToList();
+
+    /// <summary>The projects made so far: the ones opened lately, and any other in the folder where projects are kept. Newest first.</summary>
+    public Task<List<ProjectCard>> ProjectsAsync()
+    {
+        var (recent, parent) = (State.RecentProjects.ToList(), State.BaseFolder);
+        return Task.Run(() => recent.Concat(FoldersIn(parent)).Distinct(PathIdentity.Comparer).Select(ProjectCard.Read).OfType<ProjectCard>().OrderByDescending(card => card.Updated).ToList());
     }
 
     /// <summary>What a name on the wheel really is, for this camera in every project; null goes back to the automatic answer.</summary>
@@ -448,6 +574,9 @@ public sealed partial class ProjectSession
         await ReadAsync();
     }
 
+    /// <summary>These frames were shot with this filter, whatever their files say.</summary>
+    public Task NameFilterAsync(IEnumerable<FrameMetadata> frames, string filter) => CorrectAsync(frames, value => (value.HasFilter, value.Filter) = (true, filter));
+
     public async Task ReadFromScratchAsync()
     {
         _cache.Clear();
@@ -457,24 +586,48 @@ public sealed partial class ProjectSession
     public void Include(IEnumerable<FrameMetadata> lights, bool include)
     {
         foreach (var light in lights) if (include) _excluded.Remove(light.Path); else _excluded.Add(light.Path);
+        Forget();
         CreatedRoot = null;
         Refresh();
     }
 
     // ---- Creating the project ----
 
-    public (int Files, long Bytes)? ToCopy()
+    public (int Files, long Bytes)? ToCopy() => PlannedCopy() is { } files ? (files.Count, files.Sum(frame => frame.Length)) : null;
+    public IReadOnlyList<string> FilesToCopy() => PlannedCopy()?.Select(frame => frame.Path).ToList() ?? [];
+
+    private List<FrameMetadata>? PlannedCopy() => !CanCreate || Planned is not { } plan ? null
+        : plan.Files.Select(file => file.Frame).Where(frame => IsNew(frame) && Existing?.KnownSources.Contains(frame.Path) != true).ToList();
+
+    /// <summary>Where each file goes inside the project, for those whose calibration is settled: path of the file, path in the project.</summary>
+    public IReadOnlyDictionary<string, string> Layout
     {
-        if (!CanCreate) return null;
-        try
+        get => _layout ??= Planned?.Files.ToDictionary(file => file.Frame.Path, file => file.RelativePath, PathIdentity.Comparer) ?? [];
+    }
+    private Dictionary<string, string>? _layout;
+
+    /// <summary>What the settled Lights need, and where each file goes inside the project. The name and the place of the project change nothing here.</summary>
+    private ProjectPlan? Planned
+    {
+        get
         {
-            var files = BuildPlan().Files.Where(file => IsNew(file.Frame) && Existing?.KnownSources.Contains(file.Frame.Path) != true).ToList();
-            return (files.Count, files.Sum(file => new FileInfo(file.Frame.Path).Length));
+            if (!_isPlanned) (_planned, _isPlanned) = (PlanOf(Analysis, _lights, _excluded), true);
+            return _planned;
         }
-        catch (Exception exception) when (exception is IOException or InvalidOperationException or UnauthorizedAccessException) { return null; }
+    }
+    private ProjectPlan? _planned;
+    private bool _isPlanned;
+    private void Forget() => (_layout, _planned, _isPlanned) = (null, null, false);
+
+    private static ProjectPlan? PlanOf(ProjectAnalysis? analysis, IReadOnlyList<LightCalibrationAnalysis> lights, IReadOnlySet<string> excluded)
+    {
+        var settled = lights.Where(item => !excluded.Contains(item.Light.Path) && item.Flat.IsAccepted && item.Dark.IsAccepted && item.Bias.IsAccepted).ToList();
+        if (analysis is null || settled.Count == 0) return null;
+        try { return ProjectExporter.BuildPlan("x", Path.GetTempPath(), analysis with { Lights = settled }); }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException) { return null; }
     }
 
-    private ProjectPlan BuildPlan() => ProjectExporter.BuildPlan(FolderName!, BaseFolder!, Analysis!.Without(_excluded), pixInsightOutputFolderName: State.CreatePixInsightOutputFolder ? State.PixInsightOutputFolderName : null);
+    private ProjectPlan BuildPlan() => ProjectExporter.BuildPlan(FolderName!, BaseFolder!, (Analysis! with { Lights = Lights }).Without(_excluded), pixInsightOutputFolderName: State.CreatePixInsightOutputFolder ? State.PixInsightOutputFolderName : null);
 
     public async Task CreateAsync(IProgress<ExportProgress> progress, ExportExecutionControl control, CancellationToken cancellationToken)
     {
@@ -486,7 +639,8 @@ public sealed partial class ProjectSession
             Directory.CreateDirectory(BaseFolder!);
             var output = await Task.Run(() => ProjectExporter.ExecuteAsync(plan, progress, cancellationToken, control, preflightOptions: options), cancellationToken);
             await Task.Run(() => WbppInstanceGenerator.Generate(plan), cancellationToken);
-            _created = plan;
+            Mine.Plan = plan;
+            Mine.Made = true;
             CreatedRoot = output;
             Remember(output);
             Say("");
@@ -532,7 +686,7 @@ public sealed partial class ProjectSession
         try
         {
             if (CreatedRoot is null) return;
-            PixInsightLauncher.Open(WbppInstanceGenerator.Generate(_created!));
+            PixInsightLauncher.Open(WbppInstanceGenerator.Generate(Mine.Plan!));
             Say(T("PixInsight si sta aprendo con WBPP pronto. Controlla la scheda Calibration, poi premi Run.", "PixInsight is opening with WBPP filled in. Check the Calibration tab, then press Run."));
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)

@@ -11,6 +11,9 @@
   </PropertyGroup>
   <ItemGroup>
     <AvaloniaResource Include="..\..\assets\astroforge.ico" Link="Assets\astroforge.ico" />
+    <AvaloniaResource Include="..\..\assets\fonts\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />
+    <!-- The licence of the typeface goes where the typeface goes. -->
+    <Content Include="..\..\assets\fonts\OFL.txt" Link="Licenses\Forge-Sans-OFL.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <PackageReference Include="Avalonia" Version="12.1.0" />
     <PackageReference Include="Avalonia.Desktop" Version="12.1.0" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.0" />

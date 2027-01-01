@@ -23,7 +23,7 @@ still requires an interaction test on the named OS; `blocked` prevents publicati
 | One window: drop, check, create, open in PixInsight | implemented | native QA | native QA | native QA | P0 |
 | Name, destination and results folder editable before the copy | implemented | automated | automated | automated | P0 |
 | Project continued from its own copies | shared Core | automated | automated | automated | P0 |
-| Frame picture, sharpness strip and frames left out | implemented | native QA | native QA | native QA | P0 |
+| Project map: sky while reading, nights, calibration under them, keyboard, no motion on request | implemented | automated | automated | automated | P0 |
 | A 1.x `.astroforge` file opens its folders | implemented | native QA | n/a | n/a | P0 |
 | Settings persistence and log | implemented | native QA | native QA | native QA | P0 |
 | Camera, optics, reducer and filters read from headers and always correctable by the user | shared Core | automated | automated | automated | P0 |

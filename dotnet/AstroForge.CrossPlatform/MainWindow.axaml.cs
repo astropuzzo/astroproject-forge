@@ -1,10 +1,9 @@
 using System.Diagnostics;
 using AstroForge.App.Services;
-using AstroForge.Core.Equipment;
 using AstroForge.Core.Export;
 using AstroForge.Core.IO;
-using AstroForge.Core.Models;
 using AstroForge.CrossPlatform.Project;
+using AstroForge.CrossPlatform.Views;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -13,16 +12,15 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using static AstroForge.CrossPlatform.Text;
 
 namespace AstroForge.CrossPlatform;
 
-public sealed record RecentProject(string Name, string Root, Avalonia.Media.Imaging.Bitmap? Cover);
-
+/// <summary>The window: what is on screen and when. Folders, sessions and files are in MainWindow.Files.cs, the start page in MainWindow.Start.cs, menus in MainWindow.Menus.cs.</summary>
 public sealed partial class MainWindow : Window
 {
     private readonly ProjectSession _session;
-    private readonly Darkroom _darkroom = new();
     private CancellationTokenSource? _copying;
     private ExportExecutionControl? _copy;
     private Task _editing = Task.CompletedTask;
@@ -34,20 +32,118 @@ public sealed partial class MainWindow : Window
     {
         _session = session;
         Use(session.State.UiLanguage);
+        Motion.Off |= session.State.ReducedMotion;
         InitializeComponent();
+        FitScreen();
         Updates = new Updater(session);
+        // The title bar is part of the window. Linux window managers draw their own.
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+        {
+            ExtendClientAreaToDecorationsHint = true;
+            ExtendClientAreaTitleBarHeightHint = TopBar.Height;
+            TopRight.Margin = new(0, 0, OperatingSystem.IsWindows() ? 150 : 16, 0);
+            if (OperatingSystem.IsMacOS()) TopLeft.Margin = new(84, 0, 0, 0);
+        }
+        else TopRight.Margin = new(0, 0, 16, 0);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
-        AddHandler(DragDrop.DragLeaveEvent, (_, _) => DropHint.IsVisible = false);
+        AddHandler(DragDrop.DragLeaveEvent, (_, _) => { DropHint.IsVisible = false; if (_session.IsEmpty) ReadyForDrop(false); });
         AddHandler(DragDrop.DropEvent, OnDrop);
-        // The gear line shares its row with the buttons at the top right.
-        Viewer.SizeChanged += (_, _) => GearLines.MaxWidth = Math.Max(120, Viewer.Bounds.Width - TopRight.Bounds.Width - 48);
-        TopRight.SizeChanged += (_, _) => GearLines.MaxWidth = Math.Max(120, Viewer.Bounds.Width - TopRight.Bounds.Width - 48);
-        Strip.Picked += index => _ = ShowPoseAsync(index);
-        Strip.Toggled += Discard;
-        Opened += (_, _) => { _session.Changed += Later; Show_(); };
-        Closed += (_, _) => { _session.Changed -= Later; _measuring?.Cancel(); };
+        Root.SizeChanged += (_, _) => Fit();
+        NameBox.SizeChanged += (_, _) => SayName();
+        TopLeft.SizeChanged += (_, _) => FitHeading();
+        TopRight.SizeChanged += (_, _) => FitHeading();
+        Detail.SizeChanged += (_, _) => FitFacts();
+        Opened += (_, _) => TidyFrame();
+        Opened += (_, _) => { _session.Changed += Later; _session.Read += Seen; Show_(); };
+        Closed += (_, _) => { _session.Changed -= Later; _session.Read -= Seen; };
+        PrepareMap();
+        PrepareStart();
         Closing += (_, args) => { if (_copying is not null) { args.Cancel = true; _copying.Cancel(); } };
         Show_();
+    }
+
+    /// <summary>Opens whole where the screen is smaller than the window would like: a laptop with large text, or this computer seen from a tablet.</summary>
+    private void FitScreen()
+    {
+        if (RoomOn(this) is not { } room || Width <= room.Width - 24 && Height <= room.Height - 24) return;
+        (Width, Height) = (Math.Clamp(room.Width * 0.92, MinWidth, Math.Max(MinWidth, Width)), Math.Clamp(room.Height * 0.88, MinHeight, Math.Max(MinHeight, Height)));
+        WindowState = WindowState.Maximized;
+    }
+
+    /// <summary>The free part of the screen a window is on, in the window's own units.</summary>
+    internal static Size? RoomOn(Window window) => (window.Screens.ScreenFromWindow(window) ?? window.Screens.Primary) is { Scaling: > 0 } screen
+        ? new(screen.WorkingArea.Width / screen.Scaling, screen.WorkingArea.Height / screen.Scaling) : null;
+
+    private void Fit()
+    {
+        // Below this height title, notes and dates would leave the nights a strip.
+        Map.Low = Root.Bounds.Height is > 0 and < 600;
+        Root.Classes.Set("low", Map.Low);
+        ProjectPage.Margin = new(28, Map.Low ? -TopBar.Height : 0, 28, 0);
+        Heading.Height = Map.Low ? TopBar.Height : double.NaN;
+        // The button after the words stays inside.
+        FooterText.MaxWidth = Math.Max(200, Root.Bounds.Width - 260);
+        FitHeading();
+        var wide = Root.Bounds.Width >= 1180;
+        // Folders and sessions side by side need room for both: in a narrow window the sessions say the same.
+        FolderPane.IsVisible = Root.Bounds.Width >= 1000;
+        (Panes.ColumnDefinitions[0].Width, Panes.ColumnSpacing) = FolderPane.IsVisible ? (new GridLength(Root.Bounds.Width >= 1900 ? 460 : Root.Bounds.Width >= 1250 ? 380 : 300), 14d) : (new GridLength(0), 0d);
+        (Resources["FocalColumn"], Resources["BiasColumn"], Resources["WideTable"]) = (wide ? new GridLength(0.85, GridUnitType.Star) : new GridLength(0), wide ? new GridLength(1, GridUnitType.Star) : new GridLength(0), wide);
+        PlaceDetail();
+    }
+
+    private IReadOnlyList<TargetChoice> _choices = [];
+
+    /// <summary>The line over the nights, in order of need: the name, the other targets side by side or behind one button, and the summary only when it fits whole.</summary>
+    private void FitHeading()
+    {
+        // In a low window it lies in the bar above, between the way back and the commands.
+        var (left, right) = Map.Low ? (TopLeft.Margin.Left + TopLeft.Bounds.Width - 14, TopRight.Bounds.Width + TopRight.Margin.Right - 12) : (0, 0);
+        Heading.Margin = new(left, 0, right, Map.Low ? 0 : 8);
+        var room = Root.Bounds.Width - 56 - left - right;
+        if (room <= 0) return;
+        var (size, several) = (Map.Low ? 19 : 32, _choices.Count > 1);
+        var name = Wide(ProjectTitle.Text, size, FontWeight.SemiBold);
+        var each = _choices.Sum(choice => Wide(choice.Name, 14, FontWeight.Medium) + Wide(choice.Hours, 14, FontWeight.Normal) + (choice.Made ? 21 : 0) + 38);
+        (TargetList.IsVisible, TargetsButton.IsVisible) = (several && name + 24 + each <= room, several && name + 24 + each > room);
+        // "All together" is a way to choose, not one of them.
+        var others = _session.Targets.Count(target => _choices.Any(choice => choice.Key == target.Key && !choice.Chosen));
+        var more = others == _session.Targets.Count ? T("Scegli un soggetto", "Choose a target") : others == 1 ? T("Un altro soggetto", "Another target") : T($"Altri {others} soggetti", $"{others} more targets");
+        TargetsButton.Content = more;
+        room -= TargetList.IsVisible ? each + 24 : TargetsButton.IsVisible ? Wide(more, 14, FontWeight.Medium) + 50 : 0;
+        ProjectTitle.MaxWidth = Math.Max(90, room);
+        Summary.IsVisible = name + 16 + Wide(SummaryOf(), Map.Low ? 13.5 : 15, FontWeight.Normal) <= room;
+    }
+
+    private double Wide(string? text, double size, FontWeight weight) => string.IsNullOrEmpty(text) ? 0
+        : new FormattedText(text, Culture, FlowDirection.LeftToRight, new Typeface(FontFamily, FontStyle.Normal, weight), size, null).WidthIncludingTrailingWhitespace + 1;
+
+    private void FitFacts()
+    {
+        // In a low window what was recognised lies beside the files: one above the other, neither could be read.
+        var split = Map.Low && FactsScroll.IsVisible;
+        if (split != DetailParts.ColumnDefinitions.Count > 1)
+        {
+            DetailParts.ColumnDefinitions = new(split ? "*,*" : "*");
+            Grid.SetRowSpan(FactsScroll, split ? 2 : 1);
+            Grid.SetRowSpan(FilesPart, split ? 2 : 1);
+            Grid.SetRow(FilesPart, split ? 2 : 3);
+            Grid.SetColumn(FilesPart, split ? 1 : 0);
+            FilesPart.Margin = new(0, split ? 14 : 10, 0, 0);
+        }
+        // A little less than there is: to the last point, rounding would send the second column below.
+        var width = Detail.Bounds.Width / (split ? 2 : 1) - 42;
+        var beside = width >= 480;
+        RecognisedSide.Width = AssignedSide.Width = Math.Max(0, beside ? (width - 28) / 2 : width);
+        RecognisedSide.Margin = beside ? new Thickness(0, 0, 28, 0) : new Thickness(0, 0, 0, 14);
+        // The files keep a good part of the height, whatever there is to say above them.
+        FactsScroll.MaxHeight = split ? double.PositiveInfinity : Math.Max(120, Detail.Bounds.Height * 0.5);
+    }
+
+    /// <summary>The frame brings a title of its own, which would lie over ours, and a full-screen button between it and the others.</summary>
+    private void TidyFrame()
+    {
+        foreach (var part in (this.GetVisualAncestors().LastOrDefault() ?? this).GetVisualDescendants().OfType<Control>().Where(part => part.Name is "PART_TitleTextPanel" or "PART_FullScreenButton").ToList()) part.IsVisible = false;
     }
 
     public ProjectSession Session => _session;
@@ -61,103 +157,84 @@ public sealed partial class MainWindow : Window
         Dispatcher.UIThread.Post(() => { _refreshing = false; Show_(); }, DispatcherPriority.Background);
     }
 
-    private object? _shownAnalysis;
+    private object? _shownAnalysis, _shownTarget, _shownResults;
     private int _shownExcluded = -1;
-    private string _shownRecents = "?";
 
     private void Show_()
     {
         var empty = _session.IsEmpty;
-        StartPage.IsVisible = empty;
-        ProjectPage.IsVisible = !empty;
-        OpenButton.IsVisible = empty;
-        var libraries = _session.State.MasterLibraries;
-        LibraryButton.Content = libraries.Count == 0 ? T("Collega la libreria Master", "Link the master library") : T("Libreria Master", "Master library");
-        StartNotice.IsVisible = empty && _session.Notice.Length > 0;
-        StartNoticeText.Text = _session.Notice;
-        StartNoticeText.Foreground = Brush(_session.NoticeIsProblem ? "Problem" : "Ink");
-        if (empty) { _ = ShowRecentsAsync(); return; }
+        StartPage.IsVisible = Sky.IsVisible = AppName.IsVisible = empty;
+        if (empty) ReadyForDrop(false);
+        NewButton.IsVisible = ViewButton.IsVisible = FoldersButton.IsVisible = !empty;
+        ProjectPage.IsVisible = SaveBar.IsVisible = !empty;
+        LibraryButton.Content = _session.State.MasterLibraries.Count == 0 ? T("Collega la libreria Master", "Link the master library") : T("Libreria Master", "Master library");
+        if (empty) { (_shownAnalysis, _shownExcluded, _open, _offered) = (null, -1, null, null); Map.Clear(); Map.IsVisible = false; ShowStart(); return; }
+        _shownProjects = null;
         ShowProject();
+        // Nothing came of the reading: the sky gives the window back, with what went wrong.
+        if (!_session.IsReading && Map.IsWaiting) Map.Clear();
+        ShowFields();
         ShowFooter();
-    }
-
-    private async Task ShowRecentsAsync()
-    {
-        var roots = _session.State.RecentProjects.Where(ExistingProject.IsProject).Take(5).ToList();
-        var key = string.Join('|', roots);
-        if (key == _shownRecents) return;
-        _shownRecents = key;
-        RecentArea.IsVisible = roots.Count > 0;
-        var recents = roots.Select(root => new RecentProject(Path.GetFileName(root).Replace('_', ' '), root, null)).ToList();
-        Recents.ItemsSource = recents.ToList();
-        StartPhoto.Source = null;
-        for (var index = 0; index < recents.Count; index++)
-        {
-            var cover = await Darkroom.CoverAsync(roots[index]);
-            if (_shownRecents != key) return;
-            recents[index] = recents[index] with { Cover = cover };
-            StartPhoto.Source ??= cover;
-            Recents.ItemsSource = recents.ToList();
-        }
     }
 
     private void ShowProject()
     {
-        _shownRecents = "?";
-        ShowFields();
-        var kept = _session.KeptLights;
-        var nights = kept.Select(item => item.Light.SessionId.Value).Distinct().Count();
-        Hours.Text = kept.Count == 0 ? "" : UiFormat.Duration(kept.Sum(item => item.Light.ExposureSeconds.Value ?? 0));
-        Summary.Text = kept.Count == 0 ? "" : $"{UiFormat.Count(kept.Count, T("posa", "frame"), T("pose", "frames"))} · {UiFormat.Count(nights, T("notte", "night"), T("notti", "nights"))}";
-        SourcesButton.Content = UiFormat.Count(_session.Sources.Count, T("cartella", "folder"), T("cartelle", "folders"));
-        SourcesButton.IsVisible = _session.Sources.Count > 0;
+        var kept = _session.KeptLights.Count;
+        var choices = _session.TargetChoices;
+        if (!choices.SequenceEqual(_choices)) TargetList.ItemsSource = choices.Count > 1 ? choices : null;
+        _choices = choices;
+        ProjectTitle.Text = _session.Name.Length > 0 ? _session.Name : _session.IsReading ? T("Leggo i file…", "Reading the files…") : _session.Lights.Count > 0 ? T("Progetto senza nome", "Unnamed project") : T("Nessun Light", "No Lights");
+        if (Map.Landed is null) Summary.Text = SummaryOf();
+        FitHeading();
 
-        // The list is rebuilt only when what it shows changed, so an open menu or the scroll position survive progress reports.
-        var excluded = _session.Lights.Count - kept.Count;
-        if (!ReferenceEquals(_shownAnalysis, _session.Analysis) || excluded != _shownExcluded)
-        {
-            _shownAnalysis = _session.Analysis;
-            _shownExcluded = excluded;
-            var rows = NightRow.Build(_session);
-            var before = _night?.Key;
-            Rows.ItemsSource = rows;
-            Rows.SelectedItem = rows.FirstOrDefault(row => row.Key == before) ?? rows.FirstOrDefault();
-            GearLines.Children.Clear();
-            foreach (var gear in _session.Gear)
-            {
-                var line = new Button { Classes = { "over" }, Content = new TextBlock { Text = Describe(gear), TextTrimming = TextTrimming.CharacterEllipsis }, Tag = gear, Margin = new(0, 0, 0, 6) };
-                ToolTip.SetTip(line, $"{Describe(gear)}\n{T("Clicca per correggere", "Click to correct")}");
-                line.Click += Gear_Click;
-                GearLines.Children.Add(line);
-            }
-        }
-        if (_session.Lights.Count == 0) { _night = null; Photo.Source = null; PoseArea.IsVisible = false; PhotoNote.Text = _session.IsReading ? T("Leggo i file…", "Reading the files…") : ""; }
+        // Rebuilt only when what they show changed, so an open menu or the scroll position survive progress reports.
+        var excluded = _session.Lights.Count - kept;
+        var results = _session.State.CreatePixInsightOutputFolder ? _session.State.PixInsightOutputFolderName : "";
+        if (ReferenceEquals(_shownAnalysis, _session.Analysis) && excluded == _shownExcluded && Equals(_shownTarget, _session.Target?.Key) && Equals(results, _shownResults)) return;
+        (_shownAnalysis, _shownExcluded, _shownTarget, _shownResults) = (_session.Analysis, excluded, _session.Target?.Key, results);
+        ShowFolders();
     }
+
+    private string SummaryOf() => SummaryOf(_session.KeptLights.Sum(item => item.Light.ExposureSeconds.Value ?? 0), _session.KeptLights.Count, _session.KeptLights.Select(item => item.Light.SessionId.Value).Distinct().Count());
+    private static string SummaryOf(double seconds, int frames, int nights) => frames == 0 ? "" : $"{UiFormat.Duration(seconds)}, {UiFormat.Count(frames, T("posa", "frame"), T("pose", "frames"))}, {UiFormat.Count(nights, T("notte", "night"), T("notti", "nights"))}";
 
     // ---- Name, place, results ----
 
     private void ShowFields()
     {
+        var copying = _copying is not null;
+        // As tall as the fields it takes the place of: the map above must not move.
+        if (copying && Fields.IsVisible) CopyArea.MinHeight = Fields.Bounds.Height;
+        Fields.IsVisible = !copying;
+        CopyArea.IsVisible = copying;
         // What is being typed is never replaced under the cursor.
         if (!NameBox.IsFocused) NameBox.Text = _session.Name;
         if (!PlaceBox.IsFocused) PlaceBox.Text = _session.BaseFolder ?? "";
         if (!ResultsBox.IsFocused) ResultsBox.Text = _session.State.PixInsightOutputFolderName;
         ResultsCheck.IsChecked = _session.State.CreatePixInsightOutputFolder;
-        var free = _copying is null;
-        NameBox.IsEnabled = PlaceBox.IsEnabled = PlaceButton.IsEnabled = free;
         // A finished project keeps its name and place: they stay readable, and the button opens the folder instead.
         NameBox.IsReadOnly = PlaceBox.IsReadOnly = !_session.CanMove;
-        PlaceButton.IsVisible = _session.CreatedRoot is null;
-        PlaceButton.Content = _session.CanMove ? T("Sfoglia", "Browse") : T("Apri", "Open");
-        ResultsCheck.IsEnabled = free && _session.CreatedRoot is null;
+        PlaceButton.Content = _session.CanMove ? T("Sfoglia", "Browse") : T("Apri cartella", "Open folder");
+        PlaceButton.IsVisible = _session.CanMove || _session.TargetFolder is not null;
+        ResultsCheck.IsEnabled = _session.CreatedRoot is null;
         ResultsBox.IsEnabled = ResultsCheck.IsEnabled && _session.State.CreatePixInsightOutputFolder;
         ToolTip.SetTip(PlaceBox, _session.TargetFolder);
-        ToolTip.SetTip(PlaceText, _session.TargetFolder);
-        PlaceText.Text = _session.TargetFolder ?? (_session.BaseFolder is null ? T("Scegli dove salvare il progetto", "Choose where to save the project") : T("Qui dentro nasce la cartella del progetto", "The project folder is made in here"));
-        FreeText.Text = FreeLine();
-        JoinedBar.IsVisible = _session.Existing is not null && _session.CreatedRoot is null;
-        ApartButton.IsVisible = free && _session.Joined;
-        JoinedText.Text = _session.Joined ? T("Esiste già: le pose si aggiungono.", "It exists already: the frames join it.") : T("Progetto già creato: nome e posto restano questi.", "This project is already made: its name and place stay.");
+        ToolTip.SetTip(PlaceHint, _session.TargetFolder);
+        PlaceHint.Text = _session.BaseFolder is null ? T("Scegli dove salvare il progetto", "Choose where to save the project") : string.Join(", ", new[] { _session.TargetFolder, FreeLine() }.Where(part => !string.IsNullOrEmpty(part)));
+        ApartButton.IsVisible = _session.Joined && _session.CreatedRoot is null;
+        // In a low window only what can be acted on keeps its line.
+        NameNote.Classes.Set("note", !ApartButton.IsVisible);
+        SayName();
+    }
+
+    /// <summary>What is known about the name, under it: in a few words where the field is narrow, or they would run into the next one.</summary>
+    private void SayName()
+    {
+        var left = NameBox.Bounds.Width - Wide(ApartButton.Content as string, 12.5, FontWeight.SemiBold) - 16;
+        // The button already says "add to the project": with no room for words the link is enough.
+        var joined = new[] { T("Esiste già: le pose si aggiungono.", "It exists: the frames join it."), T("Esiste già.", "It exists.") }.FirstOrDefault(words => Wide(words, 12.5, FontWeight.Normal) <= left) ?? "";
+        NameHint.Text = _session.CreatedRoot is not null ? "" : _session.Joined ? joined
+            : _session.Existing is not null ? T("Progetto già creato", "Already made") : _session.NamedBySky ? T("Dalle coordinate", "From the coordinates") : "";
     }
 
     private string FreeLine()
@@ -166,7 +243,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var drive = new DriveInfo(Path.GetPathRoot(target)!);
-            return drive.IsReady ? T($"{UiFormat.Size(drive.AvailableFreeSpace)} liberi", $"{UiFormat.Size(drive.AvailableFreeSpace)} free") : T("Il disco non è collegato", "The drive is not connected");
+            return drive.IsReady ? T($"{UiFormat.Size(drive.AvailableFreeSpace)} liberi", $"{UiFormat.Size(drive.AvailableFreeSpace)} free") : T("il disco non è collegato", "the drive is not connected");
         }
         catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException) { return ""; }
     }
@@ -181,7 +258,12 @@ public sealed partial class MainWindow : Window
     }
 
     // A name or a place still being typed is enough for the button: pressing it takes them first.
-    private void Field_TextChanged(object? sender, TextChangedEventArgs e) { if (sender is TextBox { IsFocused: true }) MainButton.IsEnabled = Ready; }
+    private void Field_TextChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (sender is not TextBox { IsFocused: true } box) return;
+        MainButton.IsEnabled = Ready;
+        if (box == NameBox && !string.IsNullOrWhiteSpace(box.Text)) { ProjectTitle.Text = box.Text.Trim(); FitHeading(); }
+    }
     private bool Ready => _copying is null && !_session.IsReading && (_session.CreatedRoot is not null
         || _session.KeptLights.Count > 0 && _session.Open == 0 && !string.IsNullOrWhiteSpace(NameBox.Text) && (NeedsPlace || !string.IsNullOrWhiteSpace(PlaceBox.Text)));
 
@@ -196,163 +278,95 @@ public sealed partial class MainWindow : Window
     private void Results_Click(object? sender, RoutedEventArgs e) => _session.SetResultsFolder(ResultsCheck.IsChecked == true, ResultsBox.Text ?? "");
     private void Results_LostFocus(object? sender, RoutedEventArgs e) => _session.SetResultsFolder(ResultsCheck.IsChecked == true, ResultsBox.Text ?? "");
 
-    private async void Data_Click(object? sender, RoutedEventArgs e) => await Safely(async () => { if (_night is { } night) await CorrectAsync(night.Lights, $"{night.Night} · {night.Filter} · {night.Count}"); });
-
-    private async Task CorrectAsync(IReadOnlyList<FrameMetadata> frames, string title)
-    {
-        if (_copying is null && await new DataWindow(frames, title).ShowDialog<Action<FrameOverrides>?>(this) is { } change) await _session.CorrectAsync(frames, change);
-    }
-
-    // ---- The photograph ----
-
-    private NightRow? _night;
-    private int _pose;
-    private CancellationTokenSource? _measuring;
-    private CancellationTokenSource? _developing;
-    private double _arcsec;
-
-    private void Rows_SelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (Rows.SelectedItem is not NightRow row) return;
-        var same = _night?.Key == row.Key;
-        _night = row;
-        _arcsec = _session.Gear.FirstOrDefault(gear => string.Equals(gear.CameraKey, AstroForge.Core.Filters.PhysicalFilterResolver.CameraKey(row.Lights[0]), StringComparison.OrdinalIgnoreCase))?.ImageScale ?? 0;
-        PoseArea.IsVisible = true;
-        if (same) { _pose = Math.Clamp(_pose, 0, row.Lights.Count - 1); ShowStrip(); return; }
-        _ = ShowPoseAsync(row.Lights.Count / 2);
-        _measuring?.Cancel();
-        _measuring = new();
-        _ = MeasureAsync(row, _measuring.Token);
-    }
-
-    private async Task MeasureAsync(NightRow row, CancellationToken cancellation)
-    {
-        var due = false;
-        // Off the interface thread, and a redraw at most ten times a second.
-        try
-        {
-            await Task.Run(() => _darkroom.MeasureAsync(row.Lights, () =>
-            {
-                if (due) return;
-                due = true;
-                Dispatcher.UIThread.Post(async () => { await Task.Delay(100); due = false; if (_night?.Key == row.Key) ShowStrip(); });
-            }, cancellation), cancellation);
-        }
-        catch (OperationCanceledException) { }
-    }
-
-    private async Task ShowPoseAsync(int index)
-    {
-        if (_night is not { } night) return;
-        _pose = index;
-        ShowStrip();
-        _developing?.Cancel();
-        var cancellation = (_developing = new()).Token;
-        var light = night.Lights[index];
-        try
-        {
-            var picture = await _darkroom.DevelopAsync(light, cancellation);
-            if (cancellation.IsCancellationRequested) return;
-            Photo.Source = picture;
-            PhotoNote.Text = picture is null ? T("Questa posa non si può mostrare: per ora l’anteprima legge solo i FITS.", "This frame cannot be shown: the preview reads only FITS for now.") : "";
-            if (index + 1 < night.Lights.Count) await _darkroom.DevelopAsync(night.Lights[index + 1], cancellation);
-        }
-        catch (OperationCanceledException) { }
-    }
-
-    private void ShowStrip()
-    {
-        if (_night is not { } night) return;
-        var soft = _darkroom.Soft(night.Lights);
-        Strip.Show(night.Lights.Select(light => new Pose(light.Path, _darkroom.SharpnessOf(light.Path)?.Fwhm ?? 0, soft.Contains(light.Path), _session.IsExcluded(light))).ToList(), _pose);
-        var shown = night.Lights[_pose];
-        var time = AstroForge.Core.Sessions.AstronomicalSessionResolver.LocalTime(shown, TimeZoneInfo.Local);
-        PoseTitle.Text = T($"Posa {_pose + 1} di {night.Lights.Count}", $"Frame {_pose + 1} of {night.Lights.Count}");
-        var parts = new List<string>();
-        if (time is { } at) parts.Add($"{UiFormat.Night(shown.SessionId.Value)}, {at.ToString("HH:mm", Culture)}");
-        if (_darkroom.SharpnessOf(shown.Path) is { } sharp) parts.Add(sharp.Fwhm <= 0 ? T("nessuna stella misurabile", "no star to measure") : _arcsec > 0 ? T($"stelle larghe {UiFormat.Number(sharp.Fwhm * _arcsec, "0.0")}″", $"stars {UiFormat.Number(sharp.Fwhm * _arcsec, "0.0")}″ wide") : T($"stelle larghe {UiFormat.Number(sharp.Fwhm, "0.0")} px", $"stars {UiFormat.Number(sharp.Fwhm, "0.0")} px wide"));
-        if (_session.IsExcluded(shown)) parts.Add(T("scartata", "left out"));
-        PoseDetail.Text = string.Join(" · ", parts);
-        DiscardButton.Content = _session.IsExcluded(shown) ? T("Riprendi posa", "Take it back") : T("Scarta posa", "Leave out");
-        var drop = night.Lights.Count(light => soft.Contains(light.Path) && !_session.IsExcluded(light));
-        SoftButton.IsVisible = drop > 0;
-        SoftButton.Content = T(drop == 1 ? "Scarta 1 posa sfocata" : $"Scarta {drop} pose sfocate", drop == 1 ? "Leave out 1 soft frame" : $"Leave out {drop} soft frames");
-        Photo.Opacity = _session.IsExcluded(shown) ? 0.35 : 1;
-    }
-
-    private void Discard_Click(object? sender, RoutedEventArgs e) => Discard();
-    private void Discard()
-    {
-        if (_night is not { } night || _copying is not null) return;
-        _session.Include([night.Lights[_pose]], _session.IsExcluded(night.Lights[_pose]));
-        ShowStrip();
-    }
-    private void Soft_Click(object? sender, RoutedEventArgs e)
-    {
-        if (_night is not { } night) return;
-        var soft = _darkroom.Soft(night.Lights);
-        _session.Include(night.Lights.Where(light => soft.Contains(light.Path)), false);
-        ShowStrip();
-    }
-
-    private static string Describe(InstrumentProfile gear)
-    {
-        var parts = new List<string> { gear.Camera.IsRecognized || gear.Camera.RawName.Length > 0 ? gear.Camera.DisplayName : T("Camera sconosciuta", "Unknown camera") };
-        if (gear.Telescope.Telescope is { } telescope) parts.Add(telescope.Name);
-        else if (gear.Telescope.RawName.Length > 0) parts.Add(gear.Telescope.RawName);
-        if (gear.FocalMm is { } focal) parts.Add($"{UiFormat.Number(focal, "0")} mm");
-        if (gear.ImageScale is { } scale) parts.Add($"{UiFormat.Number(scale, "0.00")}″/px");
-        if (gear.FieldOfView is { } field) parts.Add($"{UiFormat.Number(field.Width, "0.0")}° × {UiFormat.Number(field.Height, "0.0")}°");
-        return string.Join(" · ", parts);
-    }
+    // ---- What happens next ----
 
     private void ShowFooter()
     {
         var created = _session.CreatedRoot is not null;
-        var busy = _session.IsReading || _copying is not null;
-        var notice = _session.Notice;
-        Bar.IsVisible = busy;
-        if (_session.IsReading) Bar.Value = _session.Progress;
+        Panes.IsEnabled = Detail.IsEnabled = TargetList.IsEnabled = TargetsButton.IsEnabled = TopLeft.IsEnabled = TopRight.IsEnabled = _copying is null;
+        ShowQuestion();
         SecondButton.IsVisible = created || _copying is not null;
-        SecondButton.Content = _copying is not null ? T("Interrompi", "Stop") : T("Cartella", "Folder");
-        FooterText.Foreground = Brush(_session.NoticeIsProblem ? "Problem" : "Ink");
-        FooterText.IsVisible = true;
-        Rows.IsEnabled = SourceButtons.IsEnabled = Viewer.IsEnabled = NewButton.IsEnabled = TopRight.IsEnabled = _copying is null;
-        DataButton.IsVisible = _session.Lights.Count > 0;
+        SecondButton.Content = _copying is not null ? T("Interrompi", "Stop") : Next is { } next ? T($"Passa a {next.Name}", $"Go on to {next.Name}") : T("Apri cartella", "Open folder");
+        FooterText.Foreground = Brush(_session.NoticeIsProblem ? "Problem" : _session.Open > 0 && _session.Notice.Length == 0 ? "Ask" : "Ink");
+        MainNote.IsVisible = false;
         if (_copying is not null)
         {
             MainButton.IsEnabled = true;
-            MainButton.Content = _copy!.IsPaused ? T("Riprendi", "Resume") : T("Pausa", "Pause");
+            MainText.Text = _copy!.IsPaused ? T("Riprendi", "Resume") : T("Pausa", "Pause");
+            Foot("");
             return;
         }
-
+        MainButton.IsEnabled = Ready;
         if (created)
         {
-            MainButton.Content = T("Apri in PixInsight", "Open in PixInsight");
-            MainButton.IsEnabled = true;
-            FooterText.Text = notice.Length > 0 ? notice : T("Progetto pronto. I file sono copiati e verificati.", "Project ready. The files are copied and verified.");
+            MainText.Text = T("Apri in PixInsight", "Open in PixInsight");
+            Foot(_session.Notice.Length > 0 ? _session.Notice : T("Progetto pronto. I file sono copiati e verificati.", "Project ready. The files are copied and verified."));
             return;
         }
-        var amount = busy ? null : _session.ToCopy();
-        var adding = _session.Existing is not null;
-        MainButton.IsEnabled = Ready;
-        MainButton.Content = NeedsPlace ? T("Scegli dove", "Choose where")
+        var amount = _session.IsReading ? null : _session.ToCopy();
+        MainText.Text = NeedsPlace ? T("Scegli dove", "Choose where")
             : amount is { Files: 0 } ? T("Prepara per PixInsight", "Prepare for PixInsight")
-            : adding ? T("Aggiungi al progetto", "Add to the project") : T("Crea progetto", "Create project");
-        FooterText.Text = _session.IsReading ? T("Leggo i file…", "Reading the files…")
-            : notice.Length > 0 ? notice
+            : _session.Existing is not null ? T("Aggiungi al progetto", "Add to the project") : T("Crea progetto", "Create project");
+        if (amount is { } copy)
+        {
+            MainNote.IsVisible = true;
+            MainNote.Text = copy.Files == 0 ? T("tutti i file ci sono già", "every file is there already") : T($"{copy.Files} file, {UiFormat.Size(copy.Bytes)}", $"{copy.Files} files, {UiFormat.Size(copy.Bytes)}");
+        }
+        // Another object of files already read takes a moment: a line that comes and goes would only shake the map.
+        Foot(_session.IsSwitching ? "" : _session.IsReading ? T($"Leggo i file… {_session.Progress * 100:0}%", $"Reading the files… {_session.Progress * 100:0}%")
+            : _session.Notice.Length > 0 ? _session.Notice
             : _session.Open > 0 ? OpenText(_session.Open)
-            : amount is { Files: > 0 } copy ? T($"Tutto pronto: {copy.Files} file da copiare, {UiFormat.Size(copy.Bytes)}", $"All set: {copy.Files} files to copy, {UiFormat.Size(copy.Bytes)}")
-            : amount is not null ? T("Niente da copiare: il progetto è aggiornato", "Nothing to copy: the project is up to date")
-            : _session.Name.Length == 0 && _session.KeptLights.Count > 0 ? T("Dai un nome al progetto", "Give the project a name")
-            : _session.KeptLights.Count == 0 ? T("Nessun Light scelto", "No Lights chosen") : T("Scegli dove mettere i progetti", "Choose where projects go");
+            : _session.Name.Length == 0 && _session.KeptLights.Count > 0 ? T("Dai un nome al progetto per crearlo.", "Give the project a name to create it.")
+            : _session.KeptLights.Count == 0 && _session.Lights.Count > 0 ? T("Nessuna notte scelta: metti la spunta a quelle da usare.", "No night chosen: tick the ones to use.") : "");
+
+        void Foot(string text)
+        {
+            FooterText.Text = text;
+            Footer.IsVisible = text.Length > 0;
+            FooterButton.IsVisible = text.Length > 0 && Waiting && !_session.IsReading && _session.Notice.Length == 0;
+            FooterButton.Content = _session.State.MasterLibraries.Count == 0 && !_rows.Any(row => row.Flat.NeedsYou) ? T("Collegala", "Link it") : T("Mostra", "Show me");
+        }
     }
 
+    private void ShowQuestion()
+    {
+        var doubt = _copying is null && !_session.IsReading && _session.CreatedRoot is null ? _session.Doubts.FirstOrDefault() : null;
+        Question.IsVisible = doubt is not null;
+        if (doubt is null) return;
+        var what = $"{doubt.Frames.Count} {doubt.Kind}";
+        var night = UiFormat.Night(doubt.Night);
+        QuestionText.Text = T($"{what} del {night} dicono {doubt.Written}, ma stanno nella cartella {doubt.Folder}. Che filtro c’era?", $"{what} of {night} say {doubt.Written}, but are kept in the {doubt.Folder} folder. Which filter was on?");
+        (FirstAnswer.Content, FirstAnswer.Tag, SecondAnswer.Content, SecondAnswer.Tag) = (doubt.Folder, doubt.Folder, doubt.Written, doubt.Written);
+    }
+
+    // The frames in question light up on the map while the question is being read.
+    private void Question_Entered(object? sender, PointerEventArgs e) => Map.PickOut(_session.Doubts.FirstOrDefault()?.Frames.Select(frame => frame.Path));
+    private void Question_Exited(object? sender, PointerEventArgs e) => Map.PickOut(null);
+
+    private async void Answer_Click(object? sender, RoutedEventArgs e) => await Safely(async () =>
+    {
+        if (_session.Doubts.FirstOrDefault() is { } doubt && sender is Button { Tag: string filter }) { Map.PickOut(null); await _session.NameFilterAsync(doubt.Frames, filter); }
+    });
+
+    /// <summary>Another object of the same folders still without its project.</summary>
+    private TargetChoice? Next => _session.TargetChoices.FirstOrDefault(choice => !choice.Chosen && !choice.Made);
+
+    private bool Waiting => _copying is null && _session.CreatedRoot is null && _session.Open > 0;
+
+    /// <summary>Straight to what waits for an answer, even where it is out of sight; or to the library, when there is none.</summary>
+    private async void Footer_Click(object? sender, RoutedEventArgs e) => await Safely(async () =>
+    {
+        if (!Waiting || _rows.SelectMany(row => row.Open).FirstOrDefault() is not { } cell) return;
+        if (_session.State.MasterLibraries.Count == 0 && !_rows.Any(row => row.Flat.NeedsYou)) await AddLibraryAsync();
+        else if (_asList) ShowCandidates(FooterButton, cell);
+        else Map.Go(shown => shown.Tracks.FirstOrDefault(track => track.Missing));
+    });
+
     private string OpenText(int lights) => _session.State.MasterLibraries.Count == 0
-        ? T($"{lights} Light senza calibrazione completa. I tuoi Master sono in una cartella? Collegala in alto a destra.", $"{lights} Lights are not fully calibrated. Are your masters in a folder? Link it at the top right.")
-        : T($"{lights} Light senza calibrazione completa: apri le etichette ambra, o togli la spunta alla notte.", $"{lights} Lights are not fully calibrated: open the amber labels, or untick the night.");
+        ? T($"{UiFormat.Count(lights, "posa", "pose")} senza calibrazione completa. I tuoi Master sono in una cartella?", $"{UiFormat.Count(lights, "frame is", "frames are")} not fully calibrated. Are your masters in a folder?")
+        : T($"{UiFormat.Count(lights, "posa", "pose")} senza calibrazione completa: clicca dove vedi ambra per scegliere, o per {(lights == 1 ? "lasciarla" : "lasciarle")} fuori.", $"{UiFormat.Count(lights, "frame is", "frames are")} not fully calibrated: click where you see amber to choose, or to leave {(lights == 1 ? "it" : "them")} out.");
     private bool NeedsPlace => _session.BaseFolder is null && _session.KeptLights.Count > 0 && _session.Open == 0;
-    private IBrush Brush(string key) => (IBrush)Application.Current!.FindResource(key)!;
+    private static IBrush Brush(string key) => (IBrush)Application.Current!.FindResource(key)!;
 
     // ---- Commands ----
 
@@ -371,10 +385,12 @@ public sealed partial class MainWindow : Window
     });
     private async void AddFolder_Click(object? sender, RoutedEventArgs e) => await Safely(async () =>
     {
+        // The stars start from the button, as they start from where a folder is dropped.
+        _droppedAt = PlaceOf(sender);
         if (_copying is null && await PickFolder(T("Scegli la cartella delle immagini", "Choose the images folder")) is { } folder) await _session.AddAsync([folder]);
     });
-    private async void Recent_Click(object? sender, RoutedEventArgs e) => await Safely(() => _session.OpenAsync((string)((Button)sender!).Tag!));
-    private async void RemoveSource_Click(object? sender, RoutedEventArgs e) { if (_copying is null) await Safely(() => _session.RemoveSourceAsync((string)((Button)sender!).Tag!)); }
+    private async void Target_Click(object? sender, RoutedEventArgs e) { _droppedAt = PlaceOf(sender); if (_copying is null) await Safely(() => _session.ChooseTargetAsync((string)((Button)sender!).Tag!)); }
+    private Point? PlaceOf(object? sender) => sender is Visual from ? from.TranslatePoint(new(from.Bounds.Width / 2, from.Bounds.Height / 2), Map) : null;
     private async void KeepApart_Click(object? sender, RoutedEventArgs e) { if (_copying is null) await Safely(_session.KeepApartAsync); }
     private async void Place_Click(object? sender, RoutedEventArgs e) => await Safely(async () => { if (_session.CanMove) await ChoosePlace(); else if (_session.TargetFolder is { } folder) OpenPath(folder); });
 
@@ -399,165 +415,59 @@ public sealed partial class MainWindow : Window
         if (!_session.CanCreate || _copying is not null) return;
         _copying = new();
         _copy = new();
+        Map.StartCopy(_session.FilesToCopy());
         Bar.Value = 0;
-        FooterText.Text = T("Controllo spazio e file…", "Checking space and files…");
+        CopyText.Text = T("Controllo spazio e file…", "Checking space and files…");
+        CopyDetail.Text = "";
         Show_();
         try
         {
-            await _session.CreateAsync(new Progress<ExportProgress>(item =>
-            {
-                Bar.Value = item.TotalBytes == 0 ? 0 : (double)item.BytesCopied / item.TotalBytes;
-                var left = item.EstimatedRemaining is { TotalSeconds: > 5 } time ? T($", ancora {Remaining(time)}", $", {Remaining(time)} left") : "";
-                if (_copying is not null && _copy?.IsPaused != true) FooterText.Text = T($"Copio e verifico: {item.Completed} file su {item.Total}{left}", $"Copying and verifying: {item.Completed} of {item.Total} files{left}");
-            }), _copy, _copying.Token);
+            await _session.CreateAsync(new Progress<ExportProgress>(ShowCopied), _copy, _copying.Token);
         }
         finally
         {
             _copying.Dispose();
             _copying = null;
             _copy = null;
+            Map.EndCopy(_session.CreatedRoot is not null);
             Show_();
         }
     }
 
+    private void ShowCopied(ExportProgress item)
+    {
+        Bar.Value = item.TotalBytes == 0 ? 0 : (double)item.BytesCopied / item.TotalBytes;
+        if (item.Source is { } source) Map.Done(source);
+        if (_copying is null || _copy?.IsPaused == true) return;
+        var left = item.EstimatedRemaining is { TotalSeconds: > 5 } time ? T($", ancora {Remaining(time)}", $", {Remaining(time)} left") : "";
+        CopyText.Text = T($"Copio e verifico: {item.Completed} file su {item.Total}{left}", $"Copying and verifying: {item.Completed} of {item.Total} files{left}");
+        CopyDetail.Text = T($"{UiFormat.Size(item.BytesCopied)} di {UiFormat.Size(item.TotalBytes)}", $"{UiFormat.Size(item.BytesCopied)} of {UiFormat.Size(item.TotalBytes)}");
+    }
+
+    /// <summary>The copy as it looks, without copying anything: for the film.</summary>
+    internal void Rehearse(ExportProgress? item)
+    {
+        if (item is null)
+        {
+            (_copying, _copy) = (null, null);
+            Map.EndCopy(true);
+            Show_();
+            Question.IsVisible = false;
+            (MainText.Text, MainNote.IsVisible, FooterText.Text, Footer.IsVisible) = (T("Apri in PixInsight", "Open in PixInsight"), false, T("Progetto pronto. I file sono copiati e verificati.", "Project ready. The files are copied and verified."), true);
+            return;
+        }
+        if (_copying is null) { (_copying, _copy) = (new(), new()); Map.StartCopy(_session.FilesToCopy()); Show_(); }
+        ShowCopied(item);
+    }
+
     private static string Remaining(TimeSpan time) => time.TotalSeconds < 60 ? $"{Math.Ceiling(time.TotalSeconds / 5) * 5:0} s" : UiFormat.Duration(time.TotalSeconds);
 
-    private void Second_Click(object? sender, RoutedEventArgs e)
+    private async void Second_Click(object? sender, RoutedEventArgs e) => await Safely(async () =>
     {
         if (_copying is not null) _copying.Cancel();
+        else if (Next is { } next) await _session.ChooseTargetAsync(next.Key);
         else if (_session.CreatedRoot is { } root) OpenPath(root);
-    }
-
-    private async void Settings_Click(object? sender, RoutedEventArgs e) => await Safely(async () =>
-    {
-        var language = _session.State.UiLanguage;
-        await new SettingsWindow(_session, Updates).ShowDialog(this);
-        if (language == _session.State.UiLanguage) return;
-        // Texts are read when a window is built: a new language means a new window on the same project.
-        var next = new MainWindow(_session) { Position = Position, Width = Width, Height = Height, WindowState = WindowState, WindowStartupLocation = WindowStartupLocation.Manual };
-        if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop) desktop.MainWindow = next;
-        next.Show();
-        Close();
     });
-
-    // ---- Menus on the table ----
-
-    private void Include_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is CheckBox { DataContext: NightRow row } box) _session.Include(row.Lights, box.IsChecked == true);
-    }
-
-    private void Sources_Click(object? sender, RoutedEventArgs e)
-    {
-        Flyout? flyout = null;
-        var list = new StackPanel { Spacing = 4 };
-        foreach (var source in _session.Sources)
-        {
-            var remove = new Button { Classes = { "plain" }, Content = T("Togli", "Remove"), Tag = source };
-            AutomationProperties.SetName(remove, T($"Togli {source}", $"Remove {source}"));
-            remove.Click += (_, _) => flyout?.Hide();
-            remove.Click += RemoveSource_Click;
-            var line = new Grid { ColumnDefinitions = new("*,Auto"), Children = { new TextBlock { Text = source, TextWrapping = TextWrapping.Wrap, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center }, remove } };
-            Grid.SetColumn(remove, 1);
-            list.Children.Add(line);
-        }
-        flyout = Open(SourcesButton, T("Cartelle in questo progetto", "Folders in this project"), list);
-    }
-
-    private void Cell_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: CalibrationCell cell } button) return;
-        var candidates = cell.Row.CandidatesFor(cell.Kind);
-        var name = cell.Kind.ToString();
-        var list = new StackPanel { Spacing = 2 };
-        Flyout? flyout = null;
-        foreach (var candidate in candidates)
-        {
-            var text = new StackPanel { Children = { new TextBlock { Text = candidate.Title, FontWeight = candidate.Chosen ? FontWeight.SemiBold : FontWeight.Normal }, Quiet(candidate.Chosen ? T("in uso · ", "in use · ") + candidate.Detail : candidate.Detail) } };
-            var item = new Button { Classes = { "plain" }, Content = text, IsEnabled = candidate.Fits, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left };
-            item.Click += async (_, _) => { flyout?.Hide(); await Safely(() => _session.ChooseAsync(cell.Kind, cell.Row.Lights, candidate.Frame)); };
-            var correct = new Button { Classes = { "plain" }, Content = T("Correggi", "Correct"), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center };
-            AutomationProperties.SetName(correct, T($"Correggi i dati di {candidate.Title}", $"Correct the data of {candidate.Title}"));
-            correct.Click += async (_, _) => { flyout?.Hide(); await Safely(() => CorrectAsync(cell.Row.FramesOf(cell.Kind, candidate.Frame), candidate.Title)); };
-            Grid.SetColumn(correct, 1);
-            list.Children.Add(new Grid { ColumnDefinitions = new("*,Auto"), Children = { item, correct } });
-        }
-        var automatic = cell.Row.Lights.Any(light => cell.Kind switch { FrameKind.Flat => light.FlatSetId.HasOverride, FrameKind.Dark => light.ManualDarkPath.HasOverride, _ => light.ManualBiasPath.HasOverride });
-        if (automatic)
-        {
-            var back = new Button { Classes = { "plain" }, Content = T("Torna alla scelta automatica", "Back to the automatic choice") };
-            back.Click += async (_, _) => { flyout?.Hide(); await Safely(() => _session.ChooseAsync(cell.Kind, cell.Row.Lights, null)); };
-            list.Children.Add(back);
-        }
-        if (cell.NeedsYou && !candidates.Any(candidate => candidate.Fits))
-        {
-            if (cell.Kind == FrameKind.Bias) list.Children.Add(Quiet(T("Vanno bene anche i Dark Flat.", "Dark Flats work too.")));
-            var add = new Button { Content = cell.Kind == FrameKind.Flat ? T("Aggiungi la cartella dei Flat", "Add the Flats folder") : T("Collega una libreria Master", "Link a master library"), Margin = new(8, 8, 8, 4) };
-            add.Click += async (_, _) => { flyout?.Hide(); if (cell.Kind == FrameKind.Flat) AddFolder_Click(null, new()); else await AddLibraryAsync(); };
-            list.Children.Add(add);
-        }
-        flyout = Open(button, candidates.Count == 0 ? T($"Nessun {name} trovato", $"No {name} found")
-            : candidates.Any(candidate => candidate.Fits) ? T($"Quale {name} usare", $"Which {name} to use") : T($"Nessun {name} adatto. I più vicini:", $"No {name} fits. The nearest:"), list);
-    }
-
-    private void Filter_Click(object? sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { DataContext: NightRow row } button) return;
-        if (row.Lights[0].FilterName.Value is null) return;
-        Flyout? flyout = null;
-        var picker = Pickers.Filters(row, async id => { flyout?.Hide(); await Safely(() => _session.SetFilterAsync(row.Lights[0], id)); }, _session);
-        flyout = Open(button, T($"Che filtro è “{row.Filter}”?", $"Which filter is “{row.Filter}”?"), picker);
-        Dispatcher.UIThread.Post(() => (picker.Children[0] as TextBox)?.Focus(), DispatcherPriority.Background);
-    }
-
-    private async void Gear_Click(object? sender, RoutedEventArgs e) => await Safely(async () =>
-    {
-        if (await new GearWindow((InstrumentProfile)((Button)sender!).Tag!).ShowDialog<EquipmentOverride?>(this) is { } gear)
-            await _session.SetGearAsync((InstrumentProfile)((Button)sender!).Tag!, gear);
-    });
-
-    private void Library_Click(object? sender, RoutedEventArgs e)
-    {
-        if (_session.State.MasterLibraries.Count == 0) { _ = Safely(AddLibraryAsync); return; }
-        Flyout? flyout = null;
-        var list = new StackPanel { Spacing = 4 };
-        foreach (var library in _session.State.MasterLibraries)
-        {
-            var remove = new Button { Classes = { "plain" }, Content = "×" };
-            AutomationProperties.SetName(remove, T("Scollega", "Unlink"));
-            ToolTip.SetTip(remove, T("Scollega (i file restano)", "Unlink (files stay)"));
-            remove.Click += async (_, _) => { flyout?.Hide(); await Safely(() => _session.RemoveLibraryAsync(library.Path)); };
-            var line = new Grid { ColumnDefinitions = new("*,Auto"), Children = { new StackPanel { Children = { new TextBlock { Text = library.Path }, Quiet(Directory.Exists(library.Path) ? T("collegata", "linked") : T("non raggiungibile: il disco è collegato?", "not reachable: is the drive connected?")) } }, remove } };
-            Grid.SetColumn(remove, 1);
-            list.Children.Add(line);
-        }
-        var add = new Button { Content = T("Aggiungi un’altra cartella", "Add another folder"), Margin = new(0, 8, 0, 0) };
-        add.Click += async (_, _) => { flyout?.Hide(); await Safely(AddLibraryAsync); };
-        list.Children.Add(add);
-        flyout = Open(LibraryButton, T("Dark e Bias usati per ogni progetto", "Darks and Bias used for every project"), list);
-    }
-
-    private async Task AddLibraryAsync()
-    {
-        if (_copying is null && await PickFolder(T("Scegli la cartella dei Master Dark e Bias", "Choose the folder of master Darks and Bias")) is { } folder) await _session.AddAsync([folder], DropTarget.MasterLibrary);
-    }
-
-    /// <summary>The menu opened last, for the self-check.</summary>
-    internal static Flyout? LastFlyout { get; private set; }
-
-    private Flyout Open(Control at, string title, Control content)
-    {
-        var flyout = new Flyout
-        {
-            Placement = PlacementMode.BottomEdgeAlignedLeft,
-            Content = new StackPanel { Spacing = 8, MinWidth = 300, MaxWidth = 460, Children = { new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap }, new ScrollViewer { MaxHeight = 340, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = content } } }
-        };
-        LastFlyout = flyout;
-        flyout.ShowAt(at);
-        return flyout;
-    }
-
-    private static TextBlock Quiet(string text) => new() { Text = text, Classes = { "quiet", "small" }, TextWrapping = TextWrapping.Wrap };
 
     // ---- Drag and drop, keys ----
 
@@ -567,14 +477,17 @@ public sealed partial class MainWindow : Window
     {
         var welcome = _copying is null && e.DataTransfer.Contains(DataFormat.File);
         e.DragEffects = welcome ? DragDropEffects.Copy : DragDropEffects.None;
+        if (_session.IsEmpty) { ReadyForDrop(welcome, OverLibrary(e)); return; }
         DropHint.IsVisible = welcome;
-        DropText.Text = OverLibrary(e) ? T("Usa come libreria Master", "Use as master library") : _session.IsEmpty ? T("Lascia qui", "Drop here") : T("Aggiungi al progetto", "Add to the project");
+        DropText.Text = OverLibrary(e) ? T("Usa come libreria Master", "Use as master library") : T("Aggiungi al progetto", "Add to the project");
     }
 
     private async void OnDrop(object? sender, DragEventArgs e)
     {
         DropHint.IsVisible = false;
+        if (_session.IsEmpty) ReadyForDrop(false);
         if (_copying is not null) return;
+        _droppedAt = e.GetPosition(Map);
         var target = OverLibrary(e) ? DropTarget.MasterLibrary : DropTarget.Captures;
         var paths = e.DataTransfer.TryGetFiles()?.Select(item => item.TryGetLocalPath()).OfType<string>().ToList() ?? [];
         Activate();
@@ -584,12 +497,16 @@ public sealed partial class MainWindow : Window
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Handled || !(e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta))) return;
+        if (e.Handled) return;
+        var control = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
         switch (e.Key)
         {
-            case Key.N: New_Click(null, new()); break;
-            case Key.O: Open_Click(null, new()); break;
-            case Key.Enter: Main_Click(null, new()); break;
+            // As a click on the sky does.
+            case Key.Escape or Key.Space or Key.Enter when !control && !_asList && Map.IsMoving && FocusManager?.GetFocusedElement() is not TextBox: Map.Skip(); break;
+            case Key.N when control: New_Click(null, new()); break;
+            case Key.O when control: Open_Click(null, new()); break;
+            case Key.Enter when control: Main_Click(null, new()); break;
+            case Key.Escape when _open is not null: Overview_Click(null, new()); break;
             default: return;
         }
         e.Handled = true;

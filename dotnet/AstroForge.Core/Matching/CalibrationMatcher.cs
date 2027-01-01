@@ -16,6 +16,7 @@ public sealed record CalibrationPolicy(
     double DarkExposureToleranceSeconds = 0.5,
     double TemperatureToleranceC = 2.0,
     double RotatorToleranceDegrees = 0.5,
+    double RotatorSlackDegrees = 2,
     double FocalLengthRelativeTolerance = 0.01);
 
 public sealed class MatchCandidate
@@ -103,7 +104,7 @@ public static class CalibrationMatcher
             // A colour camera without a wheel writes no FILTER on Lights or Flats: that is the same train, not missing data.
             if (target.FilterName.Value is null && candidate.FilterName.Value is null) Pass(result, "filtro", 20);
             else SameText(result, "filtro", target.FilterName.Value, candidate.FilterName.Value, 20, true);
-            AngularWithin180(result, "rotatore", target.RotatorAngleDeg.Value, candidate.RotatorAngleDeg.Value, policy.RotatorToleranceDegrees, 6);
+            AngularWithin180(result, "rotatore", target.RotatorAngleDeg.Value, candidate.RotatorAngleDeg.Value, policy, 6);
             Relative(result, "focale", target.FocalLengthMm.Value, candidate.FocalLengthMm.Value, policy.FocalLengthRelativeTolerance, 6);
             if (target.SessionId.Value is not null && target.SessionId.Value == candidate.SessionId.Value) { result.Score += 2; result.Reasons.Add("stessa sessione"); }
         }
@@ -121,7 +122,17 @@ public static class CalibrationMatcher
         else if (requestedKind == FrameKind.Bias)
             Preferred(result, "temperatura", target.EffectiveTemperatureC, candidate.EffectiveTemperatureC, policy.TemperatureToleranceC, 8);
 
-        if (candidate.IsMaster) { result.Score++; result.Reasons.Add("Master riconosciuto"); }
+        var leftover = candidate is { IsMaster: true, IsProcessed: true } && !FromConfiguredLibrary(candidate);
+        if (requestedKind == FrameKind.Flat)
+        {
+            // Flats belong to a night: which one counts, not whether somebody has already integrated them or where they are kept.
+            if (leftover && candidate.SessionId.Value is null) { result.Score--; result.Reasons.Add("Master di un'elaborazione precedente, senza data"); }
+            else if (candidate.IsMaster) result.Reasons.Add("Master riconosciuto");
+            return result;
+        }
+        // A Master WBPP made last time from these same subs is a copy of them: it serves when the subs are gone, and never ties with them.
+        if (leftover) { result.Score--; result.Reasons.Add("Master di un'elaborazione precedente"); }
+        else if (candidate.IsMaster) { result.Score++; result.Reasons.Add("Master riconosciuto"); }
         if (FromConfiguredLibrary(candidate))
         {
             var libraryBonus = Math.Max(1, 7 - (candidate.ConfiguredLibraryPriority ?? 3));
@@ -176,14 +187,28 @@ public static class CalibrationMatcher
         if (Math.Abs(left.Value - right.Value) <= Math.Abs(left.Value) * tolerance) Pass(result, label, points); else Fail(result, label, left.Value, right.Value);
         if (left is not null && right is not null && Math.Abs(left.Value - right.Value) > 1e-9 && result.Compatible) result.Exact = false;
     }
-    private static void AngularWithin180(MatchCandidate result, string label, double? left, double? right, double tolerance, int points)
+    /// <summary>
+    /// The camera's angle can only speak against a Flat. Exactly 0 is what N.I.N.A. writes when the rotator is not connected, as it often is
+    /// when the Flats are shot: it says nothing, and a set that says nothing must not lose to an older one that happens to agree.
+    /// </summary>
+    private static void AngularWithin180(MatchCandidate result, string label, double? left, double? right, CalibrationPolicy policy, int points)
     {
+        if (left is 0) left = null;
+        if (right is 0) right = null;
         if (!left.HasValue && !right.HasValue) return;
-        if (!left.HasValue || !right.HasValue) { Missing(result, label, false); return; }
+        // A Light that does not say its angle agrees with no Flat more than with another: points here would hand it to an old set.
+        if (!left.HasValue) { Missing(result, label, false); return; }
+        if (!right.HasValue) { Missing(result, label, false); result.Score += points; return; }
         var normalized = Math.Abs(left.Value - right.Value) % 180d;
         var distance = Math.Min(normalized, 180d - normalized);
-        if (distance <= tolerance) { result.Score += points; result.Reasons.Add($"{label}: compatibile modulo 180° (Δ {distance:0.###}°)"); }
-        else { result.Exact = false; result.Reasons.Add($"{label}: differenza {distance:0.###}° oltre la preferenza di {tolerance:0.###}° · verificare se il treno ottico è stato mosso"); }
+        if (distance <= policy.RotatorToleranceDegrees) { result.Score += points; result.Reasons.Add($"{label}: compatibile modulo 180° (Δ {distance:0.###}°)"); }
+        else
+        {
+            // Capture programs stop a degree or so from the angle asked for: so little says less than being shot the same night.
+            if (distance <= policy.RotatorSlackDegrees) result.Score += points - 1;
+            result.Exact = false;
+            result.Reasons.Add($"{label}: differenza {distance:0.###}° oltre la preferenza di {policy.RotatorToleranceDegrees:0.###}° · verificare se il treno ottico è stato mosso");
+        }
         if (distance > 1e-9) result.Exact = false;
     }
     // An optional field that neither frame carries (no rotator, a mono camera without BAYERPAT) is no difference:

@@ -37,7 +37,7 @@ public static class ProjectAnalyzer
     {
         var frames = source.ToArray();
         var flatGroups = GroupFlats(frames.Where(frame => frame.Kind == FrameKind.Flat));
-        var representatives = flatGroups.Select(group => group.Representative).ToArray();
+        var representatives = WithoutRepeats(flatGroups).Select(group => group.Representative).ToArray();
         var groupByPath = flatGroups.ToDictionary(group => group.Representative.Path, PathIdentity.Comparer);
         var darkSets = SetsByMember(GroupRawSets(frames, FrameKind.Dark));
         var biasSets = SetsByMember(GroupRawSets(frames, FrameKind.Bias));
@@ -172,6 +172,19 @@ public static class ProjectAnalyzer
         }).ToArray();
     }
 
+    /// <summary>
+    /// A Master whose own Flats are here too is the same set a second time: PixInsight dates it from the first of them. The subs stay, because they
+    /// say more, the angle of the camera among the rest. One chosen by hand stays as well.
+    /// </summary>
+    private static IEnumerable<CalibrationGroup> WithoutRepeats(IReadOnlyList<CalibrationGroup> groups)
+    {
+        static string Night(FrameMetadata flat) => string.Join('|', flat.SessionId.Value, Normalize(flat.FilterName.Value), Normalize(flat.Camera.Value), flat.Width.Value, flat.Height.Value, flat.XBin.Value, Bucket(flat.FocalLengthMm.Value, 1));
+        var subs = groups.Select(group => group.Representative).Where(flat => !flat.IsMaster && flat.SessionId.Value is not null).ToLookup(Night);
+        // WBPP's masters do not say the gain.
+        return groups.Where(group => group.Representative is { IsMaster: false } or { FlatSetId.Value: not null }
+            || !subs[Night(group.Representative)].Any(flat => group.Representative.Gain.Value is not { } gain || flat.Gain.Value is null || flat.Gain.Value == gain));
+    }
+
     private sealed record FlatResolution(MatchResult Result, string? Decision);
 
     private static Dictionary<string, FlatResolution> ResolveFlatEpochs(
@@ -211,10 +224,13 @@ public static class ProjectAnalyzer
     {
         if (initial.IsAccepted) return new(initial, "Unico Flat Set compatibile");
         if (initial.Status != MatchStatus.Ambiguous) return new(initial, null);
+        if (ResolveByFolder(lights, initial, groups) is { } together) return together;
         var epochTime = MedianTime(lights.Select(light => light.CapturedAt.Value));
         if (epochTime is null) return new(initial, "Timeline non disponibile: data dei Light mancante");
 
-        var ranked = initial.Candidates.Where(candidate => candidate.Compatible && candidate.MissingRequired.Count == 0)
+        // Only the sets that tie: one that already lost, for an angle that was measured, does not come back for being nearer in time.
+        var best = initial.Candidates.Where(candidate => candidate.Compatible && candidate.MissingRequired.Count == 0).Select(candidate => candidate.Score).DefaultIfEmpty(0).Max();
+        var ranked = initial.Candidates.Where(candidate => candidate.Compatible && candidate.MissingRequired.Count == 0 && candidate.Score == best)
             .Select(candidate =>
             {
                 var group = groups.First(group => PathIdentity.Equals(group.Representative.Path, candidate.Frame.Path));
@@ -234,6 +250,32 @@ public static class ProjectAnalyzer
         first.Candidate.Reasons.Add($"Flat Epoch temporale: set {first.Group.Id}, distanza {first.Distance.TotalHours:0.#} h, margine {margin.TotalHours:0.#} h");
         var result = new MatchResult(FrameKind.Flat, MatchStatus.WithinTolerance, first.Candidate, initial.Candidates);
         return new(result, $"Flat Epoch automatica {first.Group.Id} · distanza {first.Distance.TotalHours:0.#} h · margine {margin.TotalHours:0.#} h");
+    }
+
+    /// <summary>
+    /// Flats kept with their Lights ("DAY_2\LIGHT" next to "DAY_2\FLAT") are the ones shot for them: whoever sorted the folders knew. It counts only
+    /// when one set is nearer than all the others; with every Flat in one folder the calendar decides.
+    /// </summary>
+    private static FlatResolution? ResolveByFolder(IReadOnlyList<FrameMetadata> lights, MatchResult initial, IReadOnlyList<CalibrationGroup> groups)
+    {
+        var best = initial.Candidates.Where(candidate => candidate.Compatible && candidate.MissingRequired.Count == 0).Max(candidate => candidate.Score);
+        var ranked = initial.Candidates.Where(candidate => candidate.Compatible && candidate.MissingRequired.Count == 0 && candidate.Score == best)
+            .Select(candidate => (Candidate: candidate, Group: groups.First(group => PathIdentity.Equals(group.Representative.Path, candidate.Frame.Path))))
+            .Select(item => (item.Candidate, item.Group, Shared: lights.Min(light => SharedFolders(light.Path, item.Group.Representative.Path))))
+            .OrderByDescending(item => item.Shared).ToArray();
+        if (ranked.Length < 2 || ranked[0].Shared <= ranked[1].Shared) return null;
+        var chosen = ranked[0];
+        chosen.Candidate.Exact = false;
+        chosen.Candidate.Reasons.Add($"Nella stessa cartella dei Light: {chosen.Group.Id}");
+        return new(new(FrameKind.Flat, MatchStatus.WithinTolerance, chosen.Candidate, initial.Candidates), $"Flat Epoch {chosen.Group.Id} dalla stessa cartella dei Light");
+    }
+
+    private static int SharedFolders(string left, string right)
+    {
+        var (a, b) = (Path.GetDirectoryName(left)?.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) ?? [], Path.GetDirectoryName(right)?.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) ?? []);
+        var shared = 0;
+        while (shared < a.Length && shared < b.Length && PathIdentity.Comparer.Equals(a[shared], b[shared])) shared++;
+        return shared;
     }
 
     // The Flat Set the user asked for is part of the key: a choice made for some Lights of a night must neither be

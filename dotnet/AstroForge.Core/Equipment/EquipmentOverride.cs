@@ -34,6 +34,33 @@ public sealed record EquipmentOverride
     public double? ReducerFactor { get; init; }
     /// <summary>Native (unbinned) pixel pitch in µm.</summary>
     public double? PixelUm { get; init; }
+    /// <summary>The focal length the files carried when this was said, and the telescope they named: what was said is about that train.</summary>
+    public double? SaidAtFocalMm { get; init; }
+    public string? SaidOfTelescope { get; init; }
+
+    /// <summary>
+    /// What was said, as it applies to files with this focal length and telescope name. The same camera behind a reducer keeps its
+    /// telescope and takes the factor from the files; on another telescope it keeps only what was said about the camera itself.
+    /// A value typed to correct these very files always wins over them.
+    /// </summary>
+    public EquipmentOverride ForTrain(string? telescopeName, double? focalMm, EquipmentCatalog catalog)
+    {
+        if (focalMm is not > 0 || !HasTelescope && ReducerFactor is not > 0) return this;
+        if ((FocalMm is > 0 ? FocalMm : catalog.FindTelescope(TelescopeId)?.FocalMm) is not { } native || native <= 0) return this;
+        var focal = focalMm.Value;
+        if (Close(focal, native * (ReducerFactor ?? 1))) return this;
+        var corrected = SaidAtFocalMm is > 0 ? Close(focal, SaidAtFocalMm.Value) : FocalMm is > 0 || ReducerFactor is > 0 and not 1;
+        if (corrected) return this;
+        var named = (telescopeName ?? "").Trim();
+        var same = SaidOfTelescope is null || string.Equals(SaidOfTelescope.Trim(), named, StringComparison.OrdinalIgnoreCase);
+        var another = EquipmentRecognizer.Telescope(named, focal, catalog).Telescope is { } known && known.Id != TelescopeId && Close(known.FocalMm, focal);
+        var factor = Math.Round(focal / native, 2);
+        return same && !another && factor is (>= 0.5 and <= 0.96) or (>= 1.1 and <= 5)
+            ? this with { ReducerFactor = factor }
+            : this with { TelescopeId = null, TelescopeName = null, ApertureMm = null, FocalMm = null, ReducerFactor = null };
+    }
+
+    private static bool Close(double value, double expected) => Math.Abs(value - expected) <= 0.03 * expected;
 
     /// <summary>True when the user named the optics or gave their aperture or focal length.</summary>
     [JsonIgnore]

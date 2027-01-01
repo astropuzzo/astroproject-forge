@@ -16,7 +16,7 @@ public sealed record ProjectPlan(string ProjectName, string DestinationRoot, IRe
     public long RequiredBytes => Files.Sum(file => new FileInfo(file.Frame.Path).Length);
     public string ProjectRoot => Path.Combine(DestinationRoot, ProjectName);
 }
-public sealed record ExportProgress(int Completed, int Total, string CurrentFile, long BytesCopied, long TotalBytes, double MiBPerSecond = 0, TimeSpan? EstimatedRemaining = null, bool Resumed = false);
+public sealed record ExportProgress(int Completed, int Total, string CurrentFile, long BytesCopied, long TotalBytes, double MiBPerSecond = 0, TimeSpan? EstimatedRemaining = null, bool Resumed = false, string? Source = null);
 
 public sealed class ExportExecutionControl
 {
@@ -50,6 +50,9 @@ public static class ProjectExporter
             var excludedNight = Token(item.Light.SessionId.Value ?? "UNKNOWN");
             Add(files, included, new(item.Light, Combine(["Excluded", "Quality", $"FILTER_{excludedFilter}", $"NIGHT_{excludedNight}", item.Light.FileName]), "excluded-light", "quality"));
         }
+        var fields = new Dictionary<string, string>(PathIdentity.Comparer);
+        foreach (var field in Targets.TargetGroups.Fields(kept.Lights.Select(item => item.Light)))
+            foreach (var light in field.Lights) fields[light.Path] = WbppValue(field.Name.Length > 0 ? field.Name : light.ObjectName.Value ?? "UNKNOWN");
         foreach (var item in kept.Lights)
         {
             if (item.FlatGroup is null || item.Dark.Selected is null || item.Bias.Selected is null)
@@ -65,7 +68,7 @@ public static class ProjectExporter
             if (recipe.Contains("FLATSET")) parts.Add($"FLATSET_{flatSet}");
             if (recipe.Contains("DARKSET")) parts.Add($"DARKSET_{darkSet}");
             if (recipe.Contains("BIASSET") && biasSet is not null) parts.Add($"BIASSET_{biasSet}");
-            var target = WbppValue(light.ObjectName.Value ?? "UNKNOWN");
+            var target = fields[light.Path];
             if (recipe.Contains("TARGET")) parts.Add($"TARGET_{target}");
             parts.Add($"NIGHT_{session}");
             parts.Add(light.FileName);
@@ -177,7 +180,7 @@ public static class ProjectExporter
                 });
                 var speed = watch.Elapsed.TotalSeconds <= 0 ? 0 : transferredThisRun / 1024d / 1024d / watch.Elapsed.TotalSeconds;
                 TimeSpan? remaining = speed <= 0 ? null : TimeSpan.FromSeconds(Math.Max(0, totalBytes - copiedBytes) / 1024d / 1024d / speed);
-                progress?.Report(new(index + 1, plan.Files.Count, item.Frame.FileName, copiedBytes, totalBytes, speed, remaining, resumed));
+                progress?.Report(new(index + 1, plan.Files.Count, item.Frame.FileName, copiedBytes, totalBytes, speed, remaining, resumed, item.Frame.Path));
             }
             var controlDirectory = Path.Combine(workingRoot, "_AstroForge");
             Directory.CreateDirectory(controlDirectory);
