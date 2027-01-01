@@ -16,11 +16,11 @@ public sealed class JsonHeaderCache : IHeaderCache
 
     public JsonHeaderCache(string? path = null)
     {
-        // v2: the readers now join CONTINUE cards and read the XISF exposure property, so headers cached by v1 are stale.
-        _path = path ?? AppDataPaths.Combine("header-cache-v2.json");
+        // v3: the XISF reader now says which images PixInsight has already worked on; headers cached before do not.
+        _path = path ?? AppDataPaths.Combine("header-cache-v3.json");
         if (path is null)
         {
-            try { File.Delete(AppDataPaths.Combine("header-cache-v1.json")); }
+            try { foreach (var old in new[] { "header-cache-v1.json", "header-cache-v2.json" }) File.Delete(AppDataPaths.Combine(old)); }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { /* the old cache is only wasted space */ }
         }
         _entries = new(Load(_path), PathIdentity.Comparer);

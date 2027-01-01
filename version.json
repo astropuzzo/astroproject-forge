@@ -1,6 +1,6 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "channel": "Stable",
-  "releaseDate": "2026-12-30",
+  "releaseDate": "2027-01-01",
   "minimumWindowsBuild": 19045
 }

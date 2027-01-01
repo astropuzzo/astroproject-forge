@@ -23,11 +23,9 @@ public static class WbppRecipeEngine
         var flatChoices = new Dictionary<string, HashSet<string>>();
         var darkChoices = new Dictionary<string, HashSet<string>>();
         var biasChoices = new Dictionary<string, HashSet<string>>();
-        var targets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in analysis.Lights)
         {
             var light = item.Light;
-            if (light.ObjectName.Value is { Length: > 0 } target) targets.Add(target.Trim());
             Add(flatChoices, $"{light.XBin.Value}|{light.YBin.Value}|{light.Width.Value}|{light.Height.Value}|{light.FilterName.Value}|{light.BayerPattern.Value}", item.FlatGroup?.Id);
             Add(darkChoices, $"{light.XBin.Value}|{light.YBin.Value}|{light.Width.Value}|{light.Height.Value}|{light.ExposureSeconds.Value:0.###}", item.Dark.Selected?.Frame.Path);
             // Dark Flats standing in for the Bias are paired with the Flats by exposure: they need no BIASSET.
@@ -36,7 +34,7 @@ public static class WbppRecipeEngine
         if (flatChoices.Values.Any(values => values.Count > 1)) recommendations.Add(new("FLATSET", true, false, "Separa i Light che usano Flat diversi."));
         if (darkChoices.Values.Any(values => values.Count > 1)) recommendations.Add(new("DARKSET", true, false, "Separa i Light che richiedono Dark diversi."));
         if (biasChoices.Values.Any(values => values.Count > 1)) recommendations.Add(new("BIASSET", true, false, "Separa i gruppi che richiedono Bias diversi."));
-        if (targets.Count > 1) recommendations.Add(new("TARGET", false, true, "Target diversi devono restare separati in registrazione e integrazione."));
+        if (Targets.TargetGroups.Fields(analysis.Lights.Select(item => item.Light)).Count > 1) recommendations.Add(new("TARGET", false, true, "Target diversi devono restare separati in registrazione e integrazione."));
         if (recommendations.Count == 0) notes.Insert(0, "Lasciare vuota la tabella Grouping Keywords.");
         return new(recommendations, notes);
     }

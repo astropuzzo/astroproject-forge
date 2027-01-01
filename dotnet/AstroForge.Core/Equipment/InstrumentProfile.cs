@@ -55,6 +55,9 @@ public sealed record InstrumentProfile(
     public EquipmentSource TelescopeSource { get; init; }
     public EquipmentSource FocalSource { get; init; }
     public EquipmentSource PixelSource { get; init; }
+    /// <summary>What the files themselves say, whatever the profile made of it.</summary>
+    public double? HeaderFocalMm { get; init; }
+    public string? HeaderTelescope { get; init; }
     /// <summary>The user's equipment profile for this camera, when one was applied.</summary>
     public EquipmentOverride? Override { get; init; }
     /// <summary>The camera as the headers name it; <see cref="Camera"/> is the one the user said it really was, when they did.</summary>
@@ -174,7 +177,9 @@ public sealed record InstrumentProfile(
         var optics = new Optics(telescope, telescope.Telescope?.FocalMm ?? telescope.FocalMm, telescope.Reducer?.Factor, telescope.Telescope?.ApertureMm,
             telescope.IsRecognized ? EquipmentSource.Catalog : EquipmentSource.Header,
             focal is > 0 || telescope.FocalMm is null ? EquipmentSource.Header : EquipmentSource.Catalog);
-        if (user is not null && (user.HasTelescope || user.ReducerFactor is > 0)) optics = ApplyOptics(user, optics, catalog);
+        // The profile is the camera's: on files with another focal length it says less than it did where it was written.
+        var train = user?.ForTrain(telescopeName, focal, catalog);
+        if (train is not null && (train.HasTelescope || train.ReducerFactor is > 0)) optics = ApplyOptics(train, optics, catalog);
 
         var binning = Mode(ownFrames.Select(frame => frame.XBin.Value)) ?? 1;
         var headerPixel = Mode(ownFrames.Select(frame => Number(frame, "XPIXSZ")));
@@ -216,6 +221,8 @@ public sealed record InstrumentProfile(
             FocalSource = optics.FocalSource,
             PixelSource = pixelSource,
             Override = user,
+            HeaderFocalMm = focal,
+            HeaderTelescope = telescopeName,
             DetectedCamera = detectedCamera,
             CameraSource = user?.HasCamera == true ? EquipmentSource.User : detectedCamera.Camera is null ? EquipmentSource.Header : EquipmentSource.Catalog
         };

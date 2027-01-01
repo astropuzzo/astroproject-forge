@@ -8,6 +8,7 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\assets\catalog\filters.json" LogicalName="AstroForge.Catalog.filters.json" />
     <EmbeddedResource Include="..\..\assets\catalog\equipment.json" LogicalName="AstroForge.Catalog.equipment.json" />
+    <EmbeddedResource Include="..\..\assets\catalog\targets.json" LogicalName="AstroForge.Catalog.targets.json" />
   </ItemGroup>
 </Project>
 

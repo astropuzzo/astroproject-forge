@@ -5,6 +5,8 @@ namespace AstroForge.Core.Parsing;
 
 public static class XisfHeaderReader
 {
+    /// <summary>Not a FITS keyword: how this reader says that the image carries the marks of PixInsight's calibration.</summary>
+    internal const string ProcessedKey = "X-PROCESSED";
     private static readonly byte[] Signature = "XISF0100"u8.ToArray();
 
     /// <summary>Synchronous read for callers that already run on a worker thread, such as the parallel folder scan.</summary>
@@ -64,6 +66,9 @@ public static class XisfHeaderReader
             .Where(element => element.Name.LocalName == "Property")
             .Where(element => element.Attribute("id") is not null)
             .ToDictionary(element => (string)element.Attribute("id")!, ParseProperty, StringComparer.OrdinalIgnoreCase);
+        // PixInsight signs what it has calibrated, debayered or registered.
+        if (properties.Keys.Any(id => id.StartsWith("PCL:Signature:", StringComparison.OrdinalIgnoreCase) || id.StartsWith("PCL:CFASource", StringComparison.OrdinalIgnoreCase)
+            || id.Equals("PCL:AlignmentMatrix", StringComparison.OrdinalIgnoreCase))) headers[ProcessedKey] = true;
         Supplement(headers, properties, "Instrument:Camera:Name", "INSTRUME");
         Supplement(headers, properties, "Instrument:Camera:XBinning", "XBINNING");
         Supplement(headers, properties, "Instrument:Camera:YBinning", "YBINNING");

@@ -2,14 +2,16 @@
 
 AstroProject Forge prepara un progetto per PixInsight WeightedBatchPreprocessing senza modificare i file originali.
 
-1. **Trascina la cartella della notte** sulla finestra. Light e Flat insieme vanno bene. Una cartella che contiene solo Master Dark e Bias diventa la tua libreria Master e resta memorizzata.
-2. **Controlla il progetto.** In alto trovi il **nome**, dove **salvarlo** e la cartella dei **risultati** di WBPP. Sotto, una riga per notte: apri un’etichetta ambra per vedere che cosa manca o per scegliere. Togli la spunta a una notte per lasciarla fuori.
-3. **Guarda le pose.** Clicca o trascina sulla striscia, oppure usa le frecce. `Canc` scarta una posa; se alcune sono più sfocate delle altre, un pulsante le scarta tutte.
+1. **Trascina la cartella della notte** sulla finestra. Light e Flat insieme vanno bene, e anche più soggetti. Una cartella che contiene solo Master Dark e Bias diventa la tua libreria Master e resta memorizzata.
+2. **Guarda la mappa.** Passa su una notte per vedere che cosa la calibra e perché; cliccala per vedere i suoi file e lasciarne fuori qualcuno. In ambra c’è ciò che aspetta una risposta: clicca lì per vedere che cosa manca o per scegliere.
+3. **Controlla il nome**, dove **salvare** il progetto e la cartella dei **risultati** di WBPP, in basso.
 4. **Crea progetto**, poi **Apri in PixInsight**. WBPP si apre compilato e non parte da solo: controlla **Calibration**, poi premi **Run**.
 
 Un’altra notte sullo stesso soggetto? Trascina la sua cartella: l’app trova il progetto e aggiunge solo i file nuovi. Per tenerla separata scegli **Creane uno nuovo**, oppure cambia il nome o la destinazione.
 
-Clicca la riga della camera sopra la foto per correggere camera, telescopio, riduttore o pixel. Clicca il nome di un filtro per dire quale filtro è davvero. **Correggi dati** cambia gain, offset, temperatura, filtro e notte della riga selezionata. In **Impostazioni** trovi la lingua, l’ora in cui cambia la notte, i valori da usare quando un file non li dice e lo spazio da lasciare libero sul disco.
+Nella cartella ci sono più soggetti? In alto trovi un pulsante per ognuno, oppure **Altri N soggetti** quando sono molti: l’elenco mostra le ore di ciascuno per filtro. Sono progetti separati; **Tutti insieme** ne fa uno solo.
+
+Clicca il campo inquadrato, in alto a sinistra nella mappa, per correggere camera, telescopio, riduttore o pixel. Clicca il nome di un filtro per dire quale filtro è davvero. In una notte aperta ogni voce si può cambiare: filtro, gain, offset, temperatura e notte. **Elenco** mostra lo stesso progetto come cartelle, sessioni e file; **Cartelle** dice da dove arrivano i file, e ne aggiunge o ne toglie. In **Impostazioni** trovi la lingua, le animazioni, l’ora in cui cambia la notte, i valori da usare quando un file non li dice e lo spazio da lasciare libero sul disco.
 
 Nel progetto trovi anche l’icona `.xpsm` e lo script `.js`, per aprire WBPP a mano. L’apertura diretta richiede PixInsight 1.9.4 o successivo nel percorso d’installazione standard.
 
@@ -19,7 +21,18 @@ Gli scatti dopo mezzanotte restano con la sera precedente: con il valore consigl
 
 ## Quando manca una calibrazione
 
-Apri l’etichetta ambra. L’app elenca i file che hai e dice in che cosa sono diversi, per esempio “gain 0, serve 100”. Se il dato nel file è sbagliato o assente, **Correggi** lo sistema senza toccare il file.
+Clicca il posto in ambra, oppure **Mostra** in basso. L’app dice che cosa serve, elenca i file più vicini che hai e in che cosa sono diversi, per esempio “gain 0, serve 100”. Da lì puoi:
+
+- scegliere, se più di uno va bene;
+- usare dei Flat segnati con un altro filtro, o senza filtro, quando hai solo dimenticato di cambiare il nome;
+- **Correggi**, se il dato nel file è sbagliato o assente: il file non viene toccato;
+- lasciare fuori la posa, per esempio quella fatta con il sensore ancora caldo.
+
+**Libreria Master**, in alto, mostra i Dark che hai per esposizione e temperatura: cerchiati quelli che il progetto usa, tratteggiati quelli da riprendere.
+
+## Quando un file e la sua cartella non vanno d’accordo
+
+Con i filtri cambiati a mano capita che il file dica HOO e tu lo abbia messo nella cartella SIOIII. L’app lo chiede in basso, con le due risposte pronte, e mentre leggi la domanda accende sulla mappa le pose di cui parla.
 
 ## Prima di premere Run
 

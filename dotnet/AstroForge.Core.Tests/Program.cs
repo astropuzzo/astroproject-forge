@@ -12,6 +12,8 @@ using System.IO.Compression;
 
 // dotnet run ... -- --astrobin-benchmark <astrobin-equipment.json>: how many real AstroBin filter names the recogniser places.
 if (args is ["--astrobin-benchmark", var astrobinList]) { FilterQa.Benchmark(astrobinList); return; }
+// dotnet run ... -- --only targets: one group of checks while working on it. Without arguments everything runs.
+if (args is ["--only", var group]) { await OnlyAsync(group); return; }
 if (args.Contains("--benchmark"))
 {
     await ScanBenchmark.RunAsync(ScanBenchmark.Full, print: true);
@@ -220,12 +222,22 @@ NoveltyQa.Run();
 DropQa.Run();
 SkyPointingQa.Run();
 SetupQa.Run();
+await TargetQa.RunAsync();
 AppDataQa.Run();
 await DemoProjectE2e.RunAsync();
 await ExistingProjectQa.RunAsync();
 await ScanBenchmark.RunAsync(ScanBenchmark.Smoke, print: true);
 Console.WriteLine("PASS: catalogo filtri, riconoscimento nomi e nomi file ASIAIR/N.I.N.A. verificati.");
 Console.WriteLine($"PASS: {frames.Count} fixture autosufficienti, Flat Epoch multisessione, link manuale, WBPP ed export riprendibile verificati.");
+
+static async Task OnlyAsync(string group)
+{
+    switch (group)
+    {
+        case "targets": await TargetQa.RunAsync(); break;
+        default: throw new ArgumentException(group);
+    }
+}
 
 static void Assert(bool condition, string message)
 {

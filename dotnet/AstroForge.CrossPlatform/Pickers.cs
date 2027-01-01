@@ -3,6 +3,7 @@ using AstroForge.Core.Equipment;
 using AstroForge.Core.Filters;
 using AstroForge.Core.Models;
 using AstroForge.CrossPlatform.Project;
+using AstroForge.CrossPlatform.Views;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -50,13 +51,32 @@ internal static class Pickers
     }
 }
 
+/// <summary>A small window over the main one, as tall as what it holds. On a lower screen it scrolls, so that its buttons can always be reached.</summary>
+internal abstract class Sheet : Window
+{
+    private const double TitleBar = 40;
+
+    protected Sheet()
+    {
+        (Width, SizeToContent, CanResize, WindowStartupLocation, ShowInTaskbar) = (460, SizeToContent.Height, false, WindowStartupLocation.CenterOwner, false);
+        if (Avalonia.Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime { MainWindow: { } main } && MainWindow.RoomOn(main) is { } room) MaxHeight = Math.Max(240, room.Height - TitleBar);
+    }
+
+    protected void Lay(StackPanel questions, Control buttons)
+    {
+        questions.Margin = new(24, 24, 24, 0);
+        buttons.Margin = new(24, 18, 24, 24);
+        DockPanel.SetDock(buttons, Dock.Bottom);
+        Content = new DockPanel { Children = { buttons, new ScrollViewer { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Content = questions } } };
+    }
+}
+
 /// <summary>What the headers got wrong about the camera and the telescope.</summary>
-internal sealed class GearWindow : Window
+internal sealed class GearWindow : Sheet
 {
     public GearWindow(InstrumentProfile gear)
     {
         Title = T("Camera e telescopio", "Camera and telescope");
-        Width = 460; SizeToContent = SizeToContent.Height; CanResize = false; WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
         var catalog = EquipmentCatalog.Default;
         var set = gear.Override;
         var camera = Box(catalog.Cameras.Select(item => item.Name), gear.Camera.DisplayName);
@@ -95,21 +115,22 @@ internal sealed class GearWindow : Window
                 FocalMm = scopeChanged ? knownScope is not null && (double?)focal.Value == knownScope.FocalMm ? null : (double?)focal.Value : set?.FocalMm,
                 ApertureMm = apertureChanged ? (double?)aperture.Value : scopeChanged ? null : set?.ApertureMm,
                 ReducerFactor = (double?)reducer.Value == Rounded(gear.ReducerFactor ?? 1, 2) ? set?.ReducerFactor : (double?)reducer.Value,
-                PixelUm = (double?)pixel.Value == Rounded(gear.PixelUm, 2) ? set?.PixelUm : (double?)pixel.Value
+                PixelUm = (double?)pixel.Value == Rounded(gear.PixelUm, 2) ? set?.PixelUm : (double?)pixel.Value,
+                SaidAtFocalMm = gear.HeaderFocalMm,
+                SaidOfTelescope = gear.HeaderTelescope
             });
         };
-        Content = new StackPanel
+        Lay(new StackPanel
         {
-            Margin = new(24), Spacing = 14,
+            Spacing = 14,
             Children =
             {
                 new Grid { ColumnDefinitions = new("*,12,110"), Children = { Pickers.Field(T("Camera", "Camera"), camera), At(2, Pickers.Field(T("Sensore", "Sensor"), kind)) } },
                 Pickers.Field(T("Telescopio o obiettivo", "Telescope or lens"), telescope),
                 new Grid { ColumnDefinitions = new("*,12,*,12,*,12,*"), Children = { Pickers.Field(T("Focale, mm", "Focal, mm"), focal), At(6, Pickers.Field(T("Apertura, mm", "Aperture, mm"), aperture)), At(2, Pickers.Field(T("Riduttore, ×", "Reducer, ×"), reducer)), At(4, Pickers.Field("Pixel, µm", pixel)) } },
-                new TextBlock { Classes = { "quiet", "small" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = T("Resta salvato per questa camera. I file non vengono modificati.", "Saved for this camera. The files are not changed.") },
-                new Grid { ColumnDefinitions = new("Auto,*,Auto,8,Auto"), Children = { reset, At(2, cancel), At(4, save) } }
+                new TextBlock { Classes = { "quiet", "small" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = T("Resta salvato per questa camera. I file non vengono modificati.", "Saved for this camera. The files are not changed.") }
             }
-        };
+        }, new Grid { ColumnDefinitions = new("Auto,*,Auto,8,Auto"), Children = { reset, At(2, cancel), At(4, save) } });
     }
 
     private static double? Rounded(double? value, int digits) => value is { } number ? Math.Round(number, digits) : null;
@@ -120,12 +141,11 @@ internal sealed class GearWindow : Window
 }
 
 /// <summary>What the files got wrong about themselves. A field left alone changes nothing.</summary>
-internal sealed class DataWindow : Window
+internal sealed class DataWindow : Sheet
 {
     public DataWindow(IReadOnlyList<FrameMetadata> frames, string title)
     {
         Title = T("Correggi dati", "Correct data");
-        Width = 460; SizeToContent = SizeToContent.Height; CanResize = false; WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
         var gain = Number(frames.Select(frame => frame.Gain.Value), 0, 100000);
         var offset = Number(frames.Select(frame => frame.Offset.Value), 0, 100000);
         var temperature = Number(frames.Select(frame => frame.EffectiveTemperatureC), -100, 60);
@@ -165,19 +185,18 @@ internal sealed class DataWindow : Window
                 if (newNight != nightBefore) (value.HasSession, value.Session) = (true, newNight);
             }));
         };
-        Content = new StackPanel
+        Lay(new StackPanel
         {
-            Margin = new(24), Spacing = 14,
+            Spacing = 14,
             Children =
             {
                 new TextBlock { Text = title, FontWeight = Avalonia.Media.FontWeight.SemiBold, FontSize = 16, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
                 new Grid { ColumnDefinitions = new("*,12,*,12,*"), Children = { Pickers.Field("Gain", gain), At(2, Pickers.Field("Offset", offset)), At(4, Pickers.Field(T("Temperatura, °C", "Temperature, °C"), temperature)) } },
                 new Grid { ColumnDefinitions = new("*,12,*"), Children = { Pickers.Field(T("Filtro", "Filter"), filter), At(2, Pickers.Field(T("Notte", "Night"), night)) } },
                 new TextBlock { Classes = { "quiet", "small" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = T($"Vale per {UiFormat.Count(frames.Count, "file", "file")}. I file non vengono modificati.", $"Applies to {UiFormat.Count(frames.Count, "file", "files")}. The files are not changed.") },
-                problem,
-                new Grid { ColumnDefinitions = new("Auto,*,Auto,8,Auto"), Children = { reset, At(2, cancel), At(4, save) } }
+                problem
             }
-        };
+        }, new Grid { ColumnDefinitions = new("Auto,*,Auto,8,Auto"), Children = { reset, At(2, cancel), At(4, save) } });
     }
 
     private static TControl At<TControl>(int column, TControl control) where TControl : Control { Grid.SetColumn(control, column); return control; }
@@ -194,13 +213,12 @@ internal sealed class DataWindow : Window
     }
 }
 
-internal sealed class SettingsWindow : Window
+internal sealed class SettingsWindow : Sheet
 {
     public SettingsWindow(ProjectSession session, Updater updates)
     {
         var state = session.State;
         Title = T("Impostazioni", "Settings");
-        Width = 460; SizeToContent = SizeToContent.Height; CanResize = false; WindowStartupLocation = WindowStartupLocation.CenterOwner; ShowInTaskbar = false;
         var language = new ComboBox { ItemsSource = new[] { "Italiano", "English" }, SelectedIndex = English ? 1 : 0 };
         var hour = Value(state.SessionBoundaryHour, 0, 23, "0");
         var gain = Value(state.ProjectDefaultGain, -1000, 100000, "0.##");
@@ -211,6 +229,7 @@ internal sealed class SettingsWindow : Window
         var again = new Button { Classes = { "plain" }, Content = T("Rileggi i file da capo", "Read the files again"), IsEnabled = !session.IsEmpty };
         again.Click += (_, _) => { Close(); _ = session.ReadFromScratchAsync(); };
         var automatic = new CheckBox { IsChecked = state.CheckForUpdates, Content = T("Cerca aggiornamenti all’avvio", "Look for updates at start") };
+        var moving = new CheckBox { IsChecked = !Motion.Reduced, IsEnabled = !Motion.OffInSystem, Content = Motion.OffInSystem ? T("Animazioni (spente in Windows)", "Animations (off in Windows)") : T("Animazioni", "Animations") };
         var status = new TextBlock { Classes = { "quiet" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = $"AstroProject Forge {ReleaseIdentity.Version}" };
         var update = new Button { Content = updates.Available is { } version ? T($"Installa {version}", $"Install {version}") : T("Cerca ora", "Look now") };
         update.Click += async (_, _) =>
@@ -230,6 +249,7 @@ internal sealed class SettingsWindow : Window
         {
             state.UiLanguage = language.SelectedIndex == 0 ? "Italiano" : "English";
             state.CheckForUpdates = automatic.IsChecked == true;
+            if (moving.IsEnabled) Motion.Off = state.ReducedMotion = moving.IsChecked == false;
             var before = (state.SessionBoundaryHour, state.ProjectDefaultGain, state.ProjectDefaultOffset, state.ProjectDefaultTemperatureC);
             state.ProjectDefaultTemperatureC = (double?)temperature.Value;
             state.ExportMarginPercent = (double)(margin.Value ?? 10);
@@ -241,19 +261,19 @@ internal sealed class SettingsWindow : Window
             if (before != (state.SessionBoundaryHour, state.ProjectDefaultGain, state.ProjectDefaultOffset, state.ProjectDefaultTemperatureC)) _ = session.ReadAsync();
         };
         var pair = Columns(Pickers.Field("Gain", gain), Pickers.Field("Offset", offset), Pickers.Field(T("Temperatura, °C", "Temperature, °C"), temperature));
-        Content = new StackPanel
+        Lay(new StackPanel
         {
-            Margin = new(24), Spacing = 18,
+            Spacing = 18,
             Children =
             {
                 Columns(Pickers.Field(T("Lingua", "Language"), language), Pickers.Field(T("La notte cambia alle ore", "A new night starts at"), hour)),
+                moving,
                 new StackPanel { Spacing = 6, Children = { new TextBlock { Classes = { "quiet", "small" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = T("Se un file non lo dice (capita ai Master), usa questi:", "When a file does not say (masters often do not), use these:") }, pair } },
                 new StackPanel { Spacing = 6, Children = { new TextBlock { Classes = { "quiet", "small" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = T("Spazio da lasciare libero sul disco: vale il maggiore dei due.", "Space to leave free on the drive: the larger of the two counts.") }, Columns(Pickers.Field(T("Margine, % della copia", "Margin, % of the copy"), margin), Pickers.Field(T("Minimo, GB", "At least, GB"), reserve)) } },
                 new StackPanel { Spacing = 6, Children = { status, automatic, update } },
-                new StackPanel { Orientation = Orientation.Horizontal, Children = { again, report, logs } },
-                done
+                new StackPanel { Orientation = Orientation.Horizontal, Children = { again, report, logs } }
             }
-        };
+        }, done);
     }
 
     private static Grid Columns(params Control[] controls)

@@ -67,6 +67,14 @@ public static partial class FilterRecognizer
         return string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
     }
 
+    /// <summary>Whether a text is the whole name of a product, with or without its maker: "L-Pro" and "Optolong L-Pro" are, "All Projects" only contains the letters.</summary>
+    internal static bool IsNameOf(string raw, CatalogFilter product)
+    {
+        var compact = Compact(Normalize(raw));
+        var name = Abbreviations.GetValueOrDefault(compact, compact);
+        return Keys(product).Full.Any(full => name == full || name == Compact(Normalize(product.Brand)) + full);
+    }
+
     private static FilterIdentity RecognizeCore(string raw, bool colorSensor, FilterCatalog catalog)
     {
         var normalized = Normalize(raw);
@@ -195,9 +203,10 @@ public static partial class FilterRecognizer
 
         var palette = compact switch
         {
-            "hoo" or "ho" or "hao3" or "hoiii" or "dual" or "duo" or "dualband" or "duoband" or "db" => new[] { EmissionLines.Ha, EmissionLines.Oiii },
-            "so" or "s2o3" or "siioiii" or "soo" => [EmissionLines.Sii, EmissionLines.Oiii],
-            "tri" or "triband" => [EmissionLines.Ha, EmissionLines.Oiii, EmissionLines.Sii],
+            "hoo" or "ho" or "hao3" or "hoiii" or "haoiii" or "hao" or "dual" or "duo" or "dualband" or "duoband" or "db" => new[] { EmissionLines.Ha, EmissionLines.Oiii },
+            "so" or "s2o3" or "siioiii" or "sioiii" or "soiii" or "s2oiii" or "sio" or "sio3" or "soo" => [EmissionLines.Sii, EmissionLines.Oiii],
+            "tri" or "triband" or "tribanda" or "sho" or "hso" => [EmissionLines.Ha, EmissionLines.Oiii, EmissionLines.Sii],
+            "quad" or "quadband" or "quadribanda" => [EmissionLines.Ha, EmissionLines.Hb, EmissionLines.Oiii, EmissionLines.Sii],
             _ => null
         };
         var lines = palette ?? channels.ToArray();

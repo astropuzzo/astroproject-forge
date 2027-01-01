@@ -14,7 +14,12 @@ public static partial class FrameClassifier
         frame.Headers.EnsureCapacity(headers.Count);
         foreach (var pair in headers) frame.Headers[pair.Key] = pair.Value;
         var imageType = Text(headers, "IMAGETYP", "FRAMETYP", "OBSTYPE", "FRAME", "PICTTYPE", "IMAGE-TYP") ?? "";
-        frame.IsMaster = imageType.Contains("master", StringComparison.OrdinalIgnoreCase) || Boolean(headers, "MASTER", "ISMASTER") == true || MasterNameRegex().IsMatch(System.IO.Path.GetFileNameWithoutExtension(path));
+        frame.IsMaster = imageType.Contains("master", StringComparison.OrdinalIgnoreCase) || Boolean(headers, "MASTER", "ISMASTER") == true || MasterNameRegex().IsMatch(System.IO.Path.GetFileNameWithoutExtension(path))
+            // The live stack an ASIAIR or a Seestar leaves next to its subs is typed "Light" as they are.
+            || frame.Kind == FrameKind.Light && Number(headers, "STACKCNT", "NCOMBINE") > 1;
+        // A Master carries the same marks by nature: whether an old run left it there depends on its folder, which the scanner looks at.
+        frame.IsProcessed = !frame.IsMaster && (Boolean(headers, XisfHeaderReader.ProcessedKey) == true || ProcessedNameRegex().IsMatch(System.IO.Path.GetFileName(path))
+            || SirilNameRegex().IsMatch(System.IO.Path.GetFileName(path)) && Text(headers, "PROGRAM", "SWCREATE", "CREATOR")?.Contains("siril", StringComparison.OrdinalIgnoreCase) == true);
         Set(frame.ObjectName, Text(headers, "OBJECT"));
         Set(frame.FilterName, Text(headers, "FILTER", "FILTERID", "FILTNAME"));
         Set(frame.ExposureSeconds, Number(headers, "EXPTIME", "EXPOSURE", "EXPOSURETIME"));
@@ -130,6 +135,12 @@ public static partial class FrameClassifier
     // "masterDark_300s" and "MasterFlat" count; "Remastered" does not.
     [GeneratedRegex(@"(?<![a-z])masters?(?=$|[^a-z]|bias|dark|flat|light)", RegexOptions.IgnoreCase)]
     private static partial Regex MasterNameRegex();
+    // WBPP adds what it did to the name: calibrated (_c), cosmetic (_cc), debayered (_d), registered (_r); only PixInsight writes XISF with these endings.
+    // Lower case on purpose: a name that ends in "_C" may be a clear filter.
+    [GeneratedRegex(@"^LN_Reference_|_c(?:_[a-z]{1,3})*\.xisf$")]
+    private static partial Regex ProcessedNameRegex();
+    [GeneratedRegex(@"^(?:r_)?(?:bkg_)?pp_", RegexOptions.IgnoreCase)]
+    private static partial Regex SirilNameRegex();
     [GeneratedRegex(@"[\s_\-.]+")]
     private static partial Regex SeparatorRegex();
 }

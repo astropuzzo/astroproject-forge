@@ -24,6 +24,7 @@ public sealed class AppState
     public double? ProjectDefaultTemperatureC { get; set; }
     public string UiLanguage { get; set; } = "English";
     public bool CheckForUpdates { get; set; } = true;
+    public bool ReducedMotion { get; set; }
     public string UpdateChannel { get; set; } = "Stable";
     /// <summary>Manual choices by file: which Flat Set, Dark or Bias a frame uses.</summary>
     public Dictionary<string, FrameOverrides> Overrides { get; set; } = new(PathIdentity.Comparer);

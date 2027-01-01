@@ -1,136 +1,240 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:l="using:AstroForge.CrossPlatform" xmlns:p="using:AstroForge.CrossPlatform.Project"
+        xmlns:l="using:AstroForge.CrossPlatform" xmlns:p="using:AstroForge.CrossPlatform.Project" xmlns:v="using:AstroForge.CrossPlatform.Views"
         x:Class="AstroForge.CrossPlatform.MainWindow" Title="AstroProject Forge" Icon="/Assets/astroforge.ico"
-        Width="1380" Height="860" MinWidth="1000" MinHeight="680" WindowStartupLocation="CenterScreen" DragDrop.AllowDrop="True">
-  <Panel Background="{StaticResource Ground}">
+        Width="1440" Height="900" MinWidth="880" MinHeight="420" WindowStartupLocation="CenterScreen" DragDrop.AllowDrop="True">
+  <Window.Resources>
+    <!-- On a narrow window the table gives up what says least. -->
+    <GridLength x:Key="FocalColumn">0.85*</GridLength><GridLength x:Key="BiasColumn">1*</GridLength><x:Boolean x:Key="WideTable">True</x:Boolean>
+  </Window.Resources>
+  <Window.DataTemplates>
+    <!-- A Flat, Dark or Bias in the table: what is used, or what is missing. -->
+    <DataTemplate x:DataType="p:CalibrationCell">
+      <Panel Margin="0,0,10,0">
+        <TextBlock Text="{Binding Text}" IsVisible="{Binding Settled}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Why}"/>
+        <Button Classes="ask" IsVisible="{Binding NeedsYou}" HorizontalAlignment="Left" VerticalAlignment="Center" Tag="{Binding}" ToolTip.Tip="{Binding Why}" Click="Cell_Click"><TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis"/></Button>
+      </Panel>
+    </DataTemplate>
+  </Window.DataTemplates>
+  <Window.Styles>
+    <Style Selector="TextBlock#ProjectTitle.title"><Setter Property="LineHeight" Value="44"/></Style>
+    <Style Selector="TextBlock#Summary"><Setter Property="FontSize" Value="15"/><Setter Property="VerticalAlignment" Value="Bottom"/><Setter Property="Margin" Value="0,0,0,10"/></Style>
+    <Style Selector="Border#SaveBar"><Setter Property="Margin" Value="28,14,28,24"/><Setter Property="Padding" Value="20,13,18,14"/></Style>
+    <Style Selector="StackPanel#SaveLines"><Setter Property="Spacing" Value="10"/></Style>
+    <Style Selector="Button.tall"><Setter Property="MinHeight" Value="58"/></Style>
+    <!-- A low window, as over a remote connection or on a laptop with large text: the name goes up beside the commands and the notes under the fields go, so that the nights keep the height. -->
+    <Style Selector="Panel.low TextBlock#ProjectTitle"><Setter Property="FontSize" Value="19"/><Setter Property="LineHeight" Value="26"/><Setter Property="LetterSpacing" Value="-0.3"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <Style Selector="Panel.low TextBlock#Summary"><Setter Property="FontSize" Value="13.5"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Margin" Value="0,3,0,0"/></Style>
+    <Style Selector="Panel.low Border#SaveBar"><Setter Property="Margin" Value="28,8,28,12"/><Setter Property="Padding" Value="16,9,14,11"/></Style>
+    <Style Selector="Panel.low StackPanel#SaveLines"><Setter Property="Spacing" Value="7"/></Style>
+    <Style Selector="Panel.low Button.tall"><Setter Property="MinHeight" Value="52"/></Style>
+    <Style Selector="Panel.low :is(Control).note"><Setter Property="IsVisible" Value="False"/></Style>
+  </Window.Styles>
+  <Panel x:Name="Root" Background="#131315">
+    <!-- Behind everything: while the files are read the sky takes the whole window, then the project settles inside MapArea. -->
+    <v:StartSky x:Name="Sky"/>
+    <v:ProjectMap x:Name="Map" IsVisible="False" AutomationProperties.Name="{l:T It='Mappa del progetto', En='Map of the project'}"/>
+    <Grid x:Name="Everything" RowDefinitions="Auto,*,Auto">
 
-    <!-- Start: your last photograph, and one thing to do. -->
-    <Panel x:Name="StartPage">
-      <Image x:Name="StartPhoto" Stretch="UniformToFill" Opacity="0.85"/>
-      <Border><Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Color="#99000000" Offset="0"/><GradientStop Color="#33000000" Offset="0.35"/><GradientStop Color="#F2000000" Offset="0.85"/></LinearGradientBrush></Border.Background></Border>
-      <Border><Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="60%,0%"><GradientStop Color="#B3000000" Offset="0"/><GradientStop Color="#00000000" Offset="1"/></LinearGradientBrush></Border.Background></Border>
-      <Grid RowDefinitions="*,Auto" Margin="56,48">
-        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Left" Spacing="16" MaxWidth="640" Margin="0,24,0,0">
-          <TextBlock FontSize="54" FontWeight="SemiBold" LetterSpacing="-1.8" LineHeight="58" TextWrapping="Wrap" Text="{l:T It='Trascina qui la cartella della notte', En='Drop the night’s folder here'}"/>
-          <TextBlock FontSize="16" TextWrapping="Wrap" Text="{l:T It='Light e Flat insieme vanno bene. I file originali non vengono toccati.', En='Lights and Flats together are fine. The original files are not touched.'}"/>
-          <Button Classes="main" HorizontalAlignment="Left" Margin="0,8,0,0" Click="AddFolder_Click" Content="{l:T It='Scegli cartella', En='Choose folder'}"/>
+      <Grid x:Name="TopBar" Height="48" ColumnDefinitions="Auto,*,Auto" Background="Transparent" WindowDecorationProperties.ElementRole="TitleBar">
+        <StackPanel x:Name="TopLeft" Orientation="Horizontal" Margin="18,0,0,0" VerticalAlignment="Center">
+          <Button x:Name="NewButton" Classes="plain" WindowDecorationProperties.ElementRole="User" Click="New_Click" ToolTip.Tip="Ctrl+N" Content="{l:T It='‹ Progetti', En='‹ Projects'}"/>
+          <TextBlock x:Name="AppName" Text="AstroProject Forge" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0" IsHitTestVisible="False"/>
         </StackPanel>
-        <StackPanel Grid.Row="1" x:Name="RecentArea" Spacing="12">
-          <TextBlock Text="{l:T It='Continua un progetto', En='Go on with a project'}"/>
-          <ItemsControl x:Name="Recents">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="14"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate><DataTemplate x:DataType="l:RecentProject">
-              <Button Padding="0" Width="216" HorizontalContentAlignment="Stretch" Click="Recent_Click" Tag="{Binding Root}" ToolTip.Tip="{Binding Root}" ClipToBounds="True" AutomationProperties.Name="{Binding Name}">
-                <StackPanel><Panel Height="122" Background="#1B1D20"><Image Source="{Binding Cover}" Stretch="UniformToFill"/></Panel>
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="12,9,12,10" TextTrimming="CharacterEllipsis"/></StackPanel>
-              </Button>
-            </DataTemplate></ItemsControl.ItemTemplate>
-          </ItemsControl>
+        <StackPanel Grid.Column="2" x:Name="TopRight" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" WindowDecorationProperties.ElementRole="User">
+          <Button x:Name="ViewButton" Classes="plain" Click="View_Click"/>
+          <Button x:Name="FoldersButton" Classes="plain" Click="Folders_Click" Content="{l:T It='Cartelle', En='Folders'}"/>
+          <Button x:Name="LibraryButton" Classes="plain" Click="Library_Click"/>
+          <Button Classes="plain" Click="Settings_Click" Content="{l:T It='Impostazioni', En='Settings'}"/>
         </StackPanel>
       </Grid>
-    </Panel>
 
-    <Grid x:Name="ProjectPage" ColumnDefinitions="440,*">
+      <!-- Start: last night's folder, or a project already made, over the sky of the light gathered so far. -->
+      <Grid Grid.Row="1" x:Name="StartPage" ColumnDefinitions="*,Auto" Margin="28,0,28,28">
+        <StackPanel x:Name="DropZone" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14" MaxWidth="430" Margin="0,0,0,48">
+          <!-- Two lines tall whatever it says: the sky turns around this spot, which must not move. -->
+          <Panel Height="88"><TextBlock x:Name="DropTitle" Classes="title" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Bottom"/></Panel>
+          <TextBlock Classes="quiet" TextWrapping="Wrap" TextAlignment="Center" FontSize="15" LineHeight="22" Text="{l:T It='Una notte o tante, uno o più soggetti, Light e Flat insieme. I file originali non vengono toccati.', En='One night or many, one target or several, Lights and Flats together. The original files are not touched.'}"/>
+          <Button x:Name="ChooseButton" Classes="main" HorizontalAlignment="Center" Margin="0,8,0,0" Click="AddFolder_Click" Content="{l:T It='Scegli cartella', En='Choose folder'}"/>
+          <TextBlock x:Name="StartNotice" TextWrapping="Wrap" TextAlignment="Center"/>
+        </StackPanel>
+        <TextBlock x:Name="SkyHint" Classes="quiet small" HorizontalAlignment="Left" VerticalAlignment="Bottom" Text="{l:T It='Ogni scia è un’ora di luce dei tuoi progetti.', En='Every trail is an hour of light in your projects.'}"/>
+        <Border Grid.Column="1" x:Name="StartPane" Classes="pane" VerticalAlignment="Top" Margin="0,8,0,0" Padding="0,14,0,8">
+          <Grid RowDefinitions="Auto,*">
+            <Grid ColumnDefinitions="*,Auto" Margin="20,0,12,6"><TextBlock Classes="head" VerticalAlignment="Center" Text="{l:T It='I tuoi progetti', En='Your projects'}"/><Button Grid.Column="1" x:Name="OpenButton" Classes="plain" Click="Open_Click" ToolTip.Tip="Ctrl+O" Content="{l:T It='Apri un altro', En='Open another'}"/></Grid>
+            <TextBlock Grid.Row="1" x:Name="StartEmpty" Classes="quiet" TextWrapping="Wrap" Margin="20,2,20,10" Text="{l:T It='Qui compaiono i progetti che crei. Una notte nuova dello stesso soggetto si aggiunge da sola al suo.', En='The projects you make show up here. A new night of the same target joins its own by itself.'}"/>
+            <ListBox Grid.Row="1" x:Name="StartList" Classes="rows" Margin="6,0" AutomationProperties.Name="{l:T It='I tuoi progetti', En='Your projects'}" Tapped="Start_Open" KeyDown="Start_KeyDown" SelectionChanged="Start_Selected">
+              <ListBox.ItemTemplate><DataTemplate x:DataType="l:StartProject">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14" Margin="0,6" Background="Transparent" PointerEntered="Start_Entered" PointerExited="Start_Exited">
+                  <v:FolderIcon VerticalAlignment="Center" Colours="{Binding Colours}"/>
+                  <StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="15.5" TextTrimming="CharacterEllipsis"/><TextBlock FontSize="12.5" Text="{Binding Facts}" TextTrimming="CharacterEllipsis"/><TextBlock Classes="quiet small" Text="{Binding When}" TextTrimming="CharacterEllipsis"/></StackPanel>
+                  <TextBlock Grid.Column="2" Text="{Binding Total}" FontSize="15.5" VerticalAlignment="Top"/>
+                </Grid>
+              </DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+          </Grid>
+        </Border>
+      </Grid>
 
-      <!-- The project. -->
-      <Border Background="{StaticResource Surface}">
-        <Grid RowDefinitions="Auto,Auto,*,Auto,Auto">
-          <StackPanel Orientation="Horizontal" Margin="20,12,20,0">
-            <Button x:Name="NewButton" Classes="plain" Click="New_Click" ToolTip.Tip="Ctrl+N" Content="{l:T It='‹ Progetti', En='‹ Projects'}"/>
+      <Grid Grid.Row="1" x:Name="ProjectPage" RowDefinitions="Auto,*">
+        <!-- What it is, and the other objects found in the same folders: side by side, or behind one button when they are many. See FitHeading. -->
+        <Grid x:Name="Heading" ColumnDefinitions="*,Auto" ColumnSpacing="24">
+          <StackPanel Orientation="Horizontal" Spacing="16" IsHitTestVisible="False">
+            <TextBlock x:Name="ProjectTitle" Classes="title" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="Summary" Classes="quiet"/>
           </StackPanel>
-          <StackPanel Grid.Row="1" Margin="28,10,28,14">
-            <Grid ColumnDefinitions="96,*,Auto" RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="8">
-              <TextBlock Text="{l:T It='Nome', En='Name'}" VerticalAlignment="Center"/>
-              <TextBox Grid.Column="1" Grid.ColumnSpan="2" x:Name="NameBox" FontSize="16" FontWeight="SemiBold" MaxLength="100" LostFocus="Field_LostFocus" KeyDown="Field_KeyDown" TextChanged="Field_TextChanged"
-                       PlaceholderText="{l:T It='Nome del progetto', En='Project name'}" AutomationProperties.Name="{l:T It='Nome del progetto', En='Project name'}"/>
-              <TextBlock Grid.Row="1" Text="{l:T It='Salva in', En='Save in'}" VerticalAlignment="Center"/>
-              <TextBox Grid.Row="1" Grid.Column="1" x:Name="PlaceBox" LostFocus="Field_LostFocus" KeyDown="Field_KeyDown" TextChanged="Field_TextChanged"
-                       PlaceholderText="{l:T It='Cartella di destinazione', En='Destination folder'}" AutomationProperties.Name="{l:T It='Cartella di destinazione', En='Destination folder'}"/>
-              <Button Grid.Row="1" Grid.Column="2" x:Name="PlaceButton" Margin="8,0,0,0" Click="Place_Click" Content="{l:T It='Sfoglia', En='Browse'}"/>
-              <StackPanel Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,-3,0,2"><TextBlock x:Name="PlaceText" Classes="quiet small" TextTrimming="PrefixCharacterEllipsis"/><TextBlock x:Name="FreeText" Classes="quiet small"/></StackPanel>
-              <CheckBox Grid.Row="3" x:Name="ResultsCheck" MinWidth="0" Click="Results_Click" Content="{l:T It='Risultati', En='Results'}" ToolTip.Tip="{l:T It='Crea nel progetto una cartella dove WBPP scrive i risultati', En='Make a folder inside the project where WBPP writes its results'}"/>
-              <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" x:Name="ResultsBox" LostFocus="Results_LostFocus" KeyDown="Field_KeyDown" MaxLength="100" AutomationProperties.Name="{l:T It='Cartella dei risultati di PixInsight', En='PixInsight results folder'}"/>
+          <Button Grid.Column="1" x:Name="TargetsButton" Classes="target" VerticalAlignment="Center" Click="Targets_Click"/>
+          <ItemsControl Grid.Column="1" x:Name="TargetList" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate><DataTemplate x:DataType="p:TargetChoice">
+              <Button Classes="target" Classes.on="{Binding Chosen}" Tag="{Binding Key}" Click="Target_Click"><StackPanel Orientation="Horizontal" Spacing="7">
+                <TextBlock Text="✓" IsVisible="{Binding Made}"/><TextBlock Text="{Binding Name}"/><TextBlock Classes="hours" Text="{Binding Hours}"/></StackPanel></Button>
+            </DataTemplate></ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </Grid>
+
+        <Border Grid.Row="1" x:Name="MapArea"/>
+        <Grid Grid.Row="1" x:Name="Panes" ColumnDefinitions="380,*" ColumnSpacing="14">
+          <!-- The folders of the project, and where its files come from. -->
+          <Border x:Name="FolderPane" Classes="pane">
+            <Grid RowDefinitions="Auto,*" Margin="0,0,0,10">
+              <TextBlock Classes="head" Margin="18,15,18,8" Text="{l:T It='Cartelle del progetto', En='Project folders'}"/>
+              <TreeView Grid.Row="1" x:Name="Tree" Margin="8,0,6,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="Tree_SelectionChanged" AutomationProperties.Name="{l:T It='Cartelle del progetto', En='Project folders'}">
+                <TreeView.ItemTemplate><TreeDataTemplate x:DataType="p:FolderNode" ItemsSource="{Binding Children}">
+                  <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" ColumnSpacing="8" Opacity="{Binding Opacity}">
+                    <Panel VerticalAlignment="Center"><v:FolderIcon IsVisible="{Binding IsFolder}" Colours="{Binding Colours}"/>
+                      <CheckBox IsVisible="{Binding IsNight}" IsChecked="{Binding Night.Included, Mode=OneWay, FallbackValue=False}" Tag="{Binding Night}" Click="Include_Click" MinWidth="0" MinHeight="20" Height="20" Padding="0" AutomationProperties.Name="{Binding Title}" ToolTip.Tip="{l:T It='Metti nel progetto', En='Put in the project'}"/></Panel>
+                    <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="210"/>
+                    <TextBlock Grid.Column="2" Classes="quiet small" Text="{Binding Detail}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <Border Grid.Column="3" Classes="flag" IsVisible="{Binding HasAsk}" VerticalAlignment="Center"><TextBlock Text="{Binding Ask}"/></Border>
+                    <TextBlock Grid.Column="4" Classes="quiet small" Text="{Binding Count}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                  </Grid>
+                </TreeDataTemplate></TreeView.ItemTemplate>
+              </TreeView>
             </Grid>
-            <Border x:Name="JoinedBar" Background="{StaticResource Raised}" CornerRadius="6" Padding="12,4,4,4" Margin="0,10,0,0"><Grid ColumnDefinitions="*,Auto">
-              <TextBlock x:Name="JoinedText" VerticalAlignment="Center" TextWrapping="Wrap"/>
-              <Button Grid.Column="1" x:Name="ApartButton" Classes="plain" Foreground="{StaticResource Ink}" Click="KeepApart_Click" Content="{l:T It='Creane uno nuovo', En='Make a new one'}"/></Grid></Border>
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14" Margin="0,14,0,0">
-              <TextBlock x:Name="Hours" Classes="big"/>
-              <TextBlock Grid.Column="1" x:Name="Summary" Classes="quiet" VerticalAlignment="Bottom" Margin="0,0,0,7"/>
-            </Grid>
-          </StackPanel>
-          <ListBox Grid.Row="2" x:Name="Rows" Classes="nights" SelectionChanged="Rows_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{l:T It='Notti', En='Nights'}">
-            <ListBox.ItemTemplate><DataTemplate x:DataType="p:NightRow">
-              <StackPanel Opacity="{Binding Opacity}" Spacing="5">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                  <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><TextBlock Text="{Binding Night}" FontWeight="SemiBold" FontSize="15"/><TextBlock Text="{Binding NewLabel}" IsVisible="{Binding IsNew}" Classes="quiet" FontSize="15"/></StackPanel>
-                  <TextBlock Grid.Column="2" Text="{Binding Total}" FontSize="15" VerticalAlignment="Center"/>
-                </Grid>
-                <ItemsControl ItemsSource="{Binding Swatch}" Width="{Binding BarWidth}" HorizontalAlignment="Left"><ItemsControl.ItemTemplate><DataTemplate x:DataType="IBrush"><Border Height="3" Background="{Binding}"/></DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                  <Button Classes="cell" Classes.ask="{Binding FilterUnknown}" Click="Filter_Click" ToolTip.Tip="{l:T It='Cambia filtro', En='Change filter'}" HorizontalAlignment="Left">
-                    <StackPanel Orientation="Horizontal" Spacing="6"><TextBlock Text="{Binding Filter}" FontWeight="SemiBold"/><TextBlock Text="{Binding FilterDetail}" MaxWidth="200" TextTrimming="CharacterEllipsis"/></StackPanel>
-                  </Button>
-                  <TextBlock Grid.Column="1" Classes="quiet small" Text="{Binding Count}" VerticalAlignment="Center"/>
-                </Grid>
-                <Grid ColumnDefinitions="*,Auto">
-                  <WrapPanel>
-                    <Button Classes="cell" Classes.ask="{Binding Flat.NeedsYou}" Tag="{Binding Flat}" Content="{Binding Flat.Text}" ToolTip.Tip="{Binding Flat.Tip}" Click="Cell_Click"/>
-                    <Button Classes="cell" Classes.ask="{Binding Dark.NeedsYou}" Tag="{Binding Dark}" Content="{Binding Dark.Text}" ToolTip.Tip="{Binding Dark.Tip}" Click="Cell_Click"/>
-                    <Button Classes="cell" Classes.ask="{Binding Bias.NeedsYou}" Tag="{Binding Bias}" Content="{Binding Bias.Text}" ToolTip.Tip="{Binding Bias.Tip}" Click="Cell_Click"/>
-                  </WrapPanel>
-                  <CheckBox Grid.Column="1" IsChecked="{Binding Included, Mode=OneWay}" Click="Include_Click" MinWidth="0" MinHeight="24" Height="32" Margin="0,-5" Padding="0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Spoken}" ToolTip.Tip="{l:T It='Metti nel progetto', En='Put in the project'}"/>
-                </Grid>
-              </StackPanel>
-            </DataTemplate></ListBox.ItemTemplate>
-          </ListBox>
-          <StackPanel Grid.Row="3" x:Name="SourceButtons" Orientation="Horizontal" Margin="20,6,20,6">
-            <Button Classes="plain" Click="AddFolder_Click" Content="{l:T It='+ Aggiungi cartella', En='+ Add folder'}"/>
-            <Button x:Name="SourcesButton" Classes="plain" Click="Sources_Click"/>
-            <Button x:Name="DataButton" Classes="plain" Click="Data_Click" ToolTip.Tip="{l:T It='Gain, offset, temperatura, filtro e notte delle pose selezionate', En='Gain, offset, temperature, filter and night of the selected frames'}" Content="{l:T It='Correggi dati', En='Correct data'}"/>
-          </StackPanel>
-          <Border Grid.Row="4" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="28,16,28,22">
-            <StackPanel Spacing="10">
-              <TextBlock x:Name="FooterText" TextWrapping="Wrap"/>
-              <ProgressBar x:Name="Bar" Height="4" MinHeight="4" MinWidth="0" Maximum="1"/>
-              <Grid ColumnDefinitions="*,Auto">
-                <Button x:Name="MainButton" Classes="main" HorizontalAlignment="Stretch" Click="Main_Click"/>
-                <Button Grid.Column="1" x:Name="SecondButton" MinHeight="48" Margin="8,0,0,0" Click="Second_Click"/>
+          </Border>
+
+          <!-- Every session of the project at a glance. -->
+          <Border Grid.Column="1" Classes="pane" x:Name="Overview">
+            <Grid RowDefinitions="Auto,Auto,*">
+              <TextBlock x:Name="OverviewHead" Classes="head" Margin="20,15,20,8"/>
+              <Grid Grid.Row="1" Margin="20,2,20,4">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="{DynamicResource FocalColumn}"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="1.45*"/><ColumnDefinition Width="{DynamicResource BiasColumn}"/></Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="1" Classes="quiet small" Text="{l:T It='Notte', En='Night'}"/><TextBlock Grid.Column="2" Classes="quiet small" Text="{l:T It='Filtro', En='Filter'}"/>
+                <TextBlock Grid.Column="3" Classes="quiet small" Text="{l:T It='Pose', En='Frames'}"/><TextBlock Grid.Column="4" Classes="quiet small" Text="{l:T It='Tempo', En='Time'}"/>
+                <TextBlock Grid.Column="5" Classes="quiet small" IsVisible="{DynamicResource WideTable}" Text="{l:T It='Focale', En='Focal'}"/><TextBlock Grid.Column="6" Classes="quiet small" Text="{l:T It='Flat', En='Flats'}"/><TextBlock Grid.Column="7" Classes="quiet small" Text="{l:T It='Dark', En='Dark'}"/><TextBlock Grid.Column="8" Classes="quiet small" IsVisible="{DynamicResource WideTable}" Text="{l:T It='Bias', En='Bias'}"/>
               </Grid>
-            </StackPanel>
+              <ListBox Grid.Row="2" x:Name="Sessions" Classes="rows" Margin="6,0,6,8" Tapped="Sessions_Tapped" KeyDown="Sessions_KeyDown" AutomationProperties.Name="{l:T It='Sessioni', En='Sessions'}">
+                <ListBox.ItemTemplate><DataTemplate x:DataType="p:NightRow">
+                  <Grid Opacity="{Binding Opacity}" MinHeight="32">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="1.25*"/><ColumnDefinition Width="1.2*"/><ColumnDefinition Width="1.15*"/><ColumnDefinition Width="1*"/><ColumnDefinition Width="{DynamicResource FocalColumn}"/><ColumnDefinition Width="1.3*"/><ColumnDefinition Width="1.45*"/><ColumnDefinition Width="{DynamicResource BiasColumn}"/></Grid.ColumnDefinitions>
+                    <CheckBox IsChecked="{Binding Included, Mode=OneWay}" Tag="{Binding}" Click="Include_Click" MinWidth="0" MinHeight="20" Height="20" Padding="0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Spoken}" ToolTip.Tip="{l:T It='Metti nel progetto', En='Put in the project'}"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center"><TextBlock Text="{Binding Night}" FontWeight="Medium"/><TextBlock Text="{Binding NewLabel}" IsVisible="{Binding IsNew}" Classes="quiet small" VerticalAlignment="Center"/></StackPanel>
+                    <Panel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,10,0">
+                      <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding !FilterUnknown}"><v:FilterDot VerticalAlignment="Center" Colours="{Binding Swatch}"/><TextBlock Text="{Binding Filter}" FontWeight="Medium" TextTrimming="CharacterEllipsis"/></StackPanel>
+                      <Button Classes="ask" IsVisible="{Binding FilterUnknown}" Tag="{Binding}" Click="Filter_Click" Content="{Binding Filter}" ToolTip.Tip="{Binding FilterDetail}"/>
+                    </Panel>
+                    <TextBlock Grid.Column="3" Text="{Binding Count}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="4" Text="{Binding Total}" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="5" IsVisible="{DynamicResource WideTable}" Text="{Binding Focal}" VerticalAlignment="Center"/>
+                    <ContentControl Grid.Column="6" Content="{Binding Flat}"/><ContentControl Grid.Column="7" Content="{Binding Dark}"/><ContentControl Grid.Column="8" IsVisible="{DynamicResource WideTable}" Content="{Binding Bias}"/>
+                  </Grid>
+                </DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
           </Border>
         </Grid>
-      </Border>
 
-      <!-- The photograph. -->
-      <Panel Grid.Column="1" x:Name="Viewer" ClipToBounds="True">
-        <Image x:Name="Photo" Stretch="UniformToFill"/>
-        <TextBlock x:Name="PhotoNote" Classes="quiet" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="380"/>
-        <Border VerticalAlignment="Bottom" Height="230" IsHitTestVisible="False"><Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Color="#00000000" Offset="0"/><GradientStop Color="#E6000000" Offset="0.75"/></LinearGradientBrush></Border.Background></Border>
-        <Border VerticalAlignment="Top" Height="90" IsHitTestVisible="False"><Border.Background><LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%"><GradientStop Color="#A6000000" Offset="0"/><GradientStop Color="#00000000" Offset="1"/></LinearGradientBrush></Border.Background></Border>
-        <StackPanel x:Name="GearLines" Margin="16,16,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
-        <Grid x:Name="PoseArea" VerticalAlignment="Bottom" Margin="28,0,28,24" RowDefinitions="Auto,Auto" RowSpacing="12">
-          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-            <StackPanel><TextBlock x:Name="PoseTitle" FontSize="16" FontWeight="SemiBold"/><TextBlock x:Name="PoseDetail" Foreground="#D6D3CC"/></StackPanel>
-            <Button Grid.Column="1" x:Name="SoftButton" Classes="over" Foreground="{StaticResource Ask}" VerticalAlignment="Bottom" MinHeight="36" Click="Soft_Click"/>
-            <Button Grid.Column="2" x:Name="DiscardButton" Classes="over" VerticalAlignment="Bottom" MinHeight="36" Click="Discard_Click" ToolTip.Tip="{l:T It='Tasto Canc', En='Delete key'}"/>
+        <!-- One folder: what was recognised, what calibrates it, and its files. -->
+        <Border Grid.Row="1" Classes="pane" x:Name="Detail" IsVisible="False">
+          <Grid x:Name="DetailParts" RowDefinitions="Auto,Auto,Auto,*">
+            <Grid Grid.ColumnSpan="2" ColumnDefinitions="*,Auto" Margin="20,13,14,2">
+              <StackPanel Orientation="Horizontal" Spacing="10"><v:FilterDot x:Name="DetailDot" VerticalAlignment="Center"/><TextBlock x:Name="DetailHead" FontSize="20" FontWeight="SemiBold" LetterSpacing="-0.3" TextTrimming="CharacterEllipsis"/></StackPanel>
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10"><CheckBox x:Name="DetailCheck" Click="DetailCheck_Click" Content="{l:T It='Nel progetto', En='In the project'}"/><Button x:Name="DetailClose" Classes="plain" Click="Overview_Click"/></StackPanel>
+            </Grid>
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" x:Name="DetailPlace" Classes="quiet" Margin="20,0,20,0" TextTrimming="PrefixCharacterEllipsis"/>
+            <ScrollViewer Grid.Row="2" x:Name="FactsScroll" HorizontalScrollBarVisibility="Disabled" Margin="0,14,0,6">
+              <WrapPanel x:Name="Facts" Margin="20,0,20,0">
+                <StackPanel x:Name="RecognisedSide"><TextBlock Classes="head" Margin="0,0,0,6" Text="{l:T It='Riconosciuto', En='Recognised'}"/><StackPanel x:Name="Recognised"/></StackPanel>
+                <StackPanel x:Name="AssignedSide"><TextBlock Classes="head" Margin="0,0,0,6" Text="{l:T It='Master e Flat assegnati', En='Masters and Flats'}"/><StackPanel x:Name="Assigned"/></StackPanel>
+              </WrapPanel>
+            </ScrollViewer>
+            <Grid Grid.Row="3" x:Name="FilesPart" RowDefinitions="Auto,Auto,*" Margin="0,10,0,0">
+              <TextBlock x:Name="FilesHead" Classes="head" Margin="20,0,20,6"/>
+              <DockPanel Grid.Row="1" Margin="52,2,34,4">
+                <TextBlock DockPanel.Dock="Right" x:Name="SizeHead" Classes="quiet small" Width="92" Text="{l:T It='Dimensione', En='Size'}"/>
+                <TextBlock DockPanel.Dock="Right" Classes="quiet small" Width="68" Text="{l:T It='Sensore', En='Sensor'}"/>
+                <TextBlock DockPanel.Dock="Right" x:Name="ExposureHead" Classes="quiet small" Width="70" Text="{l:T It='Posa', En='Exposure'}"/>
+                <TextBlock DockPanel.Dock="Right" x:Name="TimeHead" Classes="quiet small" Text="{l:T It='Ora', En='Time'}"/>
+                <TextBlock Classes="quiet small" Text="{l:T It='Nome', En='Name'}"/>
+              </DockPanel>
+              <ListBox Grid.Row="2" x:Name="Files" Classes="files" Margin="6,0,6,8" KeyDown="Files_KeyDown" SelectionMode="Multiple" AutomationProperties.Name="{l:T It='File', En='Files'}">
+                <ListBox.ItemTemplate><DataTemplate x:DataType="p:FileRow">
+                  <DockPanel Opacity="{Binding Opacity}">
+                    <Panel DockPanel.Dock="Left" Width="32"><CheckBox IsVisible="{Binding CanLeave}" IsChecked="{Binding Included, Mode=OneWay}" Tag="{Binding}" Click="File_Click" MinWidth="0" MinHeight="18" Height="18" Padding="0" VerticalAlignment="Center" AutomationProperties.Name="{Binding Name}"/></Panel>
+                    <TextBlock DockPanel.Dock="Right" Width="92" Text="{Binding Size}" IsVisible="{Binding Wide}" VerticalAlignment="Center"/>
+                    <TextBlock DockPanel.Dock="Right" Width="68" Text="{Binding Temperature}" VerticalAlignment="Center"/>
+                    <TextBlock DockPanel.Dock="Right" Width="70" Text="{Binding Exposure}" IsVisible="{Binding Wide}" VerticalAlignment="Center"/>
+                    <TextBlock DockPanel.Dock="Right" Width="{Binding TimeWidth}" Text="{Binding Time}" VerticalAlignment="Center"/>
+                    <TextBlock DockPanel.Dock="Right" Classes="quiet small" Text="{Binding State}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,14,0" ToolTip.Tip="{Binding Frame.Path}"/>
+                  </DockPanel>
+                </DataTemplate></ListBox.ItemTemplate>
+              </ListBox>
+            </Grid>
           </Grid>
-          <l:PoseStrip Grid.Row="1" x:Name="Strip"/>
-        </Grid>
-      </Panel>
+        </Border>
+      </Grid>
+
+      <!-- What it becomes: a name, a place, and the button. -->
+      <Border Grid.Row="2" x:Name="SaveBar" Classes="pane">
+        <StackPanel x:Name="SaveLines">
+          <!-- Something only the person knows, with its two answers. -->
+          <StackPanel x:Name="Question" Orientation="Horizontal" Spacing="8" Background="Transparent" PointerEntered="Question_Entered" PointerExited="Question_Exited">
+            <TextBlock x:Name="QuestionText" VerticalAlignment="Center" Margin="0,0,6,0"/>
+            <Button x:Name="FirstAnswer" Classes="ask" Click="Answer_Click"/>
+            <Button x:Name="SecondAnswer" MinHeight="28" Padding="10,3" FontSize="13" Click="Answer_Click"/>
+          </StackPanel>
+          <StackPanel x:Name="Footer" Orientation="Horizontal" Spacing="12">
+            <TextBlock x:Name="FooterText" TextWrapping="Wrap" VerticalAlignment="Center"/>
+            <Button x:Name="FooterButton" Classes="ask" Click="Footer_Click"/>
+          </StackPanel>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+            <Grid x:Name="Fields" ColumnDefinitions="12.5*,17*,13*" ColumnSpacing="16">
+              <StackPanel Spacing="5">
+                <TextBlock Text="{l:T It='Nome del progetto', En='Project name'}"/>
+                <TextBox x:Name="NameBox" FontWeight="SemiBold" MaxLength="100" LostFocus="Field_LostFocus" KeyDown="Field_KeyDown" TextChanged="Field_TextChanged" PlaceholderText="{l:T It='Scrivi un nome', En='Type a name'}" AutomationProperties.Name="{l:T It='Nome del progetto', En='Project name'}"/>
+                <StackPanel x:Name="NameNote" Orientation="Horizontal" Spacing="6"><TextBlock x:Name="NameHint" Classes="quiet small" VerticalAlignment="Center"/><Button x:Name="ApartButton" Classes="link" Click="KeepApart_Click" Content="{l:T It='Creane uno nuovo', En='Make a new one'}"/></StackPanel>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="5">
+                <TextBlock Text="{l:T It='Salva in', En='Save in'}"/>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBox x:Name="PlaceBox" LostFocus="Field_LostFocus" KeyDown="Field_KeyDown" TextChanged="Field_TextChanged" PlaceholderText="{l:T It='Cartella di destinazione', En='Destination folder'}" AutomationProperties.Name="{l:T It='Cartella di destinazione', En='Destination folder'}"/>
+                  <Button Grid.Column="1" x:Name="PlaceButton" MinHeight="38" Click="Place_Click"/>
+                </Grid>
+                <TextBlock x:Name="PlaceHint" Classes="quiet small note" TextTrimming="PrefixCharacterEllipsis"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2" Spacing="5">
+                <CheckBox x:Name="ResultsCheck" MinWidth="0" MinHeight="19" Height="19" Padding="8,0,0,0" Click="Results_Click" Content="{l:T It='Cartella per i risultati', En='Folder for the results'}" ToolTip.Tip="{l:T It='Crea nel progetto una cartella dove WBPP scrive i risultati', En='Make a folder inside the project where WBPP writes its results'}"/>
+                <TextBox x:Name="ResultsBox" LostFocus="Results_LostFocus" KeyDown="Field_KeyDown" MaxLength="100" AutomationProperties.Name="{l:T It='Cartella dei risultati di PixInsight', En='PixInsight results folder'}"/>
+                <TextBlock Classes="quiet small note" TextTrimming="CharacterEllipsis" Text="{l:T It='dentro il progetto, per WBPP', En='inside the project, for WBPP'}"/>
+              </StackPanel>
+            </Grid>
+            <StackPanel x:Name="CopyArea" VerticalAlignment="Center" Spacing="9"><TextBlock x:Name="CopyText" FontSize="16" FontWeight="Medium" TextWrapping="Wrap"/><ProgressBar x:Name="Bar" Maximum="1"/><TextBlock x:Name="CopyDetail" Classes="quiet"/></StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+              <Button x:Name="SecondButton" Classes="tall" Padding="18,8" Click="Second_Click"/>
+              <Button x:Name="MainButton" Classes="main tall" MinWidth="188" Click="Main_Click"><StackPanel><TextBlock x:Name="MainText" HorizontalAlignment="Center"/><TextBlock x:Name="MainNote" FontSize="12.5" FontWeight="Medium" HorizontalAlignment="Center" Opacity="0.72"/></StackPanel></Button>
+            </StackPanel>
+          </Grid>
+        </StackPanel>
+      </Border>
     </Grid>
 
-    <!-- Always in the same corner, over whatever is behind. -->
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,20,0" Spacing="6" x:Name="TopRight">
-      <Button x:Name="OpenButton" Classes="over" Click="Open_Click" ToolTip.Tip="Ctrl+O" Content="{l:T It='Apri progetto', En='Open project'}"/>
-      <Button x:Name="LibraryButton" Classes="over" Click="Library_Click"/>
-      <Button Classes="over" Click="Settings_Click" Content="{l:T It='Impostazioni', En='Settings'}"/>
-    </StackPanel>
+    <!-- What the pointer is on, in words; and the spot a menu opened from the map hangs from. -->
+    <Border x:Name="Tip" Classes="tip" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"><StackPanel x:Name="TipLines" Spacing="3"/></Border>
+    <Border x:Name="Anchor" Width="1" Height="1" IsHitTestVisible="False" HorizontalAlignment="Left" VerticalAlignment="Top"/>
 
-    <Border x:Name="StartNotice" Background="#F01C1E20" CornerRadius="8" Padding="18,12" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,72,0,0" MaxWidth="620"><TextBlock x:Name="StartNoticeText" TextWrapping="Wrap"/></Border>
-
-    <Border x:Name="DropHint" Background="#D908090A" IsHitTestVisible="False" IsVisible="False">
-      <Border Margin="28" BorderBrush="{StaticResource Ink}" BorderThickness="2" CornerRadius="10"><TextBlock x:Name="DropText" Classes="title" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+    <Border x:Name="DropHint" Background="#E6101012" IsHitTestVisible="False" IsVisible="False">
+      <Border Margin="28" BorderBrush="{StaticResource Ink}" BorderThickness="2" CornerRadius="14"><TextBlock x:Name="DropText" Classes="title" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
     </Border>
   </Panel>
 </Window>

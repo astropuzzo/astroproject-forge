@@ -7,9 +7,13 @@ public static class UiFormat
 {
     public static string Number(double value, string format = "0.##") => value.ToString(format, Culture);
     public static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
-    public static string Celsius(double value) => $"{Number(value, "0.#").Replace("-", "−")} °C";
+    // The unit never goes to the next line without its number.
+    public static string Celsius(double value) => $"{Number(value, "0.#").Replace("-", "−")}\u00A0°C";
+    public static string Seconds(double value) => $"{Number(value)}\u00A0s";
     public static string Night(string? night) => DateTime.TryParseExact(night, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var date)
         ? date.ToString(date.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", Culture) : T("senza data", "no date");
+
+    public static string Day(DateTime day) => day.ToString(day.Year == DateTime.Today.Year ? "d MMM" : "d MMM yyyy", Culture);
 
     /// <summary>"45 min", "3 h", "1 h 20 min".</summary>
     public static string Duration(double seconds)
