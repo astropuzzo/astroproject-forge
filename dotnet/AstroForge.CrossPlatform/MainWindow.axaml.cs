@@ -28,14 +28,14 @@ public sealed partial class MainWindow : Window
 
     public MainWindow() : this(new ProjectSession(AppStateStore.Load())) { }
 
-    public MainWindow(ProjectSession session)
+    public MainWindow(ProjectSession session, Updater? updates = null)
     {
         _session = session;
         Use(session.State.UiLanguage);
         Motion.Off |= session.State.ReducedMotion;
         InitializeComponent();
         FitScreen();
-        Updates = new Updater(session);
+        Updates = updates ?? new Updater(session);
         // The title bar is part of the window. Linux window managers draw their own.
         if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
         {
@@ -48,14 +48,14 @@ public sealed partial class MainWindow : Window
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DragLeaveEvent, (_, _) => { DropHint.IsVisible = false; if (_session.IsEmpty) ReadyForDrop(false); });
         AddHandler(DragDrop.DropEvent, OnDrop);
-        Root.SizeChanged += (_, _) => Fit();
+        Root.SizeChanged += (_, _) => { Fit(); ShowUpdate(); };
         NameBox.SizeChanged += (_, _) => SayName();
         TopLeft.SizeChanged += (_, _) => FitHeading();
         TopRight.SizeChanged += (_, _) => FitHeading();
         Detail.SizeChanged += (_, _) => FitFacts();
         Opened += (_, _) => TidyFrame();
-        Opened += (_, _) => { _session.Changed += Later; _session.Read += Seen; Show_(); };
-        Closed += (_, _) => { _session.Changed -= Later; _session.Read -= Seen; };
+        Opened += (_, _) => { _session.Changed += Later; _session.Read += Seen; Updates.Changed += ShowUpdate; ShowUpdate(); Show_(); };
+        Closed += (_, _) => { _session.Changed -= Later; _session.Read -= Seen; Updates.Changed -= ShowUpdate; };
         PrepareMap();
         PrepareStart();
         Closing += (_, args) => { if (_copying is not null) { args.Cancel = true; _copying.Cancel(); } };
@@ -112,7 +112,8 @@ public sealed partial class MainWindow : Window
         TargetsButton.Content = more;
         room -= TargetList.IsVisible ? each + 24 : TargetsButton.IsVisible ? Wide(more, 14, FontWeight.Medium) + 50 : 0;
         ProjectTitle.MaxWidth = Math.Max(90, room);
-        Summary.IsVisible = name + 16 + Wide(SummaryOf(), Map.Low ? 13.5 : 15, FontWeight.Normal) <= room;
+        // The rings say it in the middle.
+        Summary.IsVisible = _asList && name + 16 + Wide(SummaryOf(), Map.Low ? 13.5 : 15, FontWeight.Normal) <= room;
     }
 
     private double Wide(string? text, double size, FontWeight weight) => string.IsNullOrEmpty(text) ? 0
@@ -163,7 +164,9 @@ public sealed partial class MainWindow : Window
     private void Show_()
     {
         var empty = _session.IsEmpty;
-        StartPage.IsVisible = Sky.IsVisible = AppName.IsVisible = empty;
+        if (empty) (Sky.IsVisible, Sky.Opacity) = (true, 1);
+        else if (StartPage.IsVisible) Map.Pole = Sky.Pole;
+        StartPage.IsVisible = AppName.IsVisible = empty;
         if (empty) ReadyForDrop(false);
         NewButton.IsVisible = ViewButton.IsVisible = FoldersButton.IsVisible = !empty;
         ProjectPage.IsVisible = SaveBar.IsVisible = !empty;
@@ -175,6 +178,8 @@ public sealed partial class MainWindow : Window
         if (!_session.IsReading && Map.IsWaiting) Map.Clear();
         ShowFields();
         ShowFooter();
+        // Files read without a sky, or already: nothing is left of the start page.
+        if (!Map.InSky) Sky.IsVisible = false;
     }
 
     private void ShowProject()
@@ -184,7 +189,7 @@ public sealed partial class MainWindow : Window
         if (!choices.SequenceEqual(_choices)) TargetList.ItemsSource = choices.Count > 1 ? choices : null;
         _choices = choices;
         ProjectTitle.Text = _session.Name.Length > 0 ? _session.Name : _session.IsReading ? T("Leggo i file…", "Reading the files…") : _session.Lights.Count > 0 ? T("Progetto senza nome", "Unnamed project") : T("Nessun Light", "No Lights");
-        if (Map.Landed is null) Summary.Text = SummaryOf();
+        Summary.Text = SummaryOf();
         FitHeading();
 
         // Rebuilt only when what they show changed, so an open menu or the scroll position survive progress reports.
@@ -385,12 +390,9 @@ public sealed partial class MainWindow : Window
     });
     private async void AddFolder_Click(object? sender, RoutedEventArgs e) => await Safely(async () =>
     {
-        // The stars start from the button, as they start from where a folder is dropped.
-        _droppedAt = PlaceOf(sender);
         if (_copying is null && await PickFolder(T("Scegli la cartella delle immagini", "Choose the images folder")) is { } folder) await _session.AddAsync([folder]);
     });
-    private async void Target_Click(object? sender, RoutedEventArgs e) { _droppedAt = PlaceOf(sender); if (_copying is null) await Safely(() => _session.ChooseTargetAsync((string)((Button)sender!).Tag!)); }
-    private Point? PlaceOf(object? sender) => sender is Visual from ? from.TranslatePoint(new(from.Bounds.Width / 2, from.Bounds.Height / 2), Map) : null;
+    private async void Target_Click(object? sender, RoutedEventArgs e) { if (_copying is null) await Safely(() => _session.ChooseTargetAsync((string)((Button)sender!).Tag!)); }
     private async void KeepApart_Click(object? sender, RoutedEventArgs e) { if (_copying is null) await Safely(_session.KeepApartAsync); }
     private async void Place_Click(object? sender, RoutedEventArgs e) => await Safely(async () => { if (_session.CanMove) await ChoosePlace(); else if (_session.TargetFolder is { } folder) OpenPath(folder); });
 
@@ -487,7 +489,6 @@ public sealed partial class MainWindow : Window
         DropHint.IsVisible = false;
         if (_session.IsEmpty) ReadyForDrop(false);
         if (_copying is not null) return;
-        _droppedAt = e.GetPosition(Map);
         var target = OverLibrary(e) ? DropTarget.MasterLibrary : DropTarget.Captures;
         var paths = e.DataTransfer.TryGetFiles()?.Select(item => item.TryGetLocalPath()).OfType<string>().ToList() ?? [];
         Activate();

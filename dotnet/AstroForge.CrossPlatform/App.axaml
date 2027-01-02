@@ -70,8 +70,6 @@
     <Style Selector="TextBlock.title"><Setter Property="FontSize" Value="32"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="LetterSpacing" Value="-0.9"/><Setter Property="LineHeight" Value="42"/></Style>
     <Style Selector="TextBlock.head"><Setter Property="FontSize" Value="17"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="LetterSpacing" Value="-0.2"/></Style>
     <Style Selector="Border.pane"><Setter Property="Background" Value="#1B1B1E"/><Setter Property="CornerRadius" Value="12"/></Style>
-    <!-- Lifted above the map it explains. -->
-    <Style Selector="Border.tip"><Setter Property="Background" Value="#FA242427"/><Setter Property="BorderBrush" Value="#3A3A3E"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="14,11,16,12"/><Setter Property="MaxWidth" Value="400"/><Setter Property="BoxShadow" Value="0 8 28 0 #73000000"/><Setter Property="Transitions"><Transitions><DoubleTransition Property="Opacity" Duration="0:0:0.12"/></Transitions></Setter></Style>
     <Style Selector="Border.flag"><Setter Property="Background" Value="{StaticResource Ask}"/><Setter Property="CornerRadius" Value="5"/><Setter Property="Padding" Value="7,1,7,2"/></Style>
     <Style Selector="Border.flag > TextBlock"><Setter Property="Foreground" Value="#1A1408"/><Setter Property="FontSize" Value="12"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
 

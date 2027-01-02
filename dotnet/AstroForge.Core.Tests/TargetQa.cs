@@ -63,6 +63,10 @@ internal static class TargetQa
         groups = TargetGroups.Split([Light("M 51", "13 29 52", "+47 11 40", 1), Light("M 101", "14 03 12", "+54 20 56", 2), Light(null, null, null, 3)]);
         Assert(groups.Count == 3, "Con due oggetti, un Light che non dice nulla si chiede.");
 
+        // Rome: full Moon up at dusk and down at dawn, last quarter up around midnight.
+        var full = Moon.Up(new DateOnly(2026, 3, 3), 41.9, 12.5, TimeSpan.FromHours(1), 18, 30);
+        var last = Moon.Up(new DateOnly(2026, 3, 11), 41.9, 12.5, TimeSpan.FromHours(1), 18, 30);
+        Assert(full is [{ From: < 18.6, To: > 29.5 }] && last is [{ From: > 24.5 and < 27.5, To: 30 }], $"Luna sopra l’orizzonte: {string.Join(" ", full)} / {string.Join(" ", last)}");
         await ProcessedAsync();
         Trains();
         FiltersFromFolders();

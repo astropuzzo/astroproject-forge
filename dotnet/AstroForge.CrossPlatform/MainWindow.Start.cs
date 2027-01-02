@@ -47,6 +47,8 @@ public sealed partial class MainWindow
     internal void ReadyForDrop(bool over, bool library = false)
     {
         Sky.Turning = over;
+        // Turning, the trails would go through these words.
+        SkyHint.Opacity = over ? 0 : 1;
         DropTitle.Text = !over ? T("Trascina qui\nla cartella delle riprese", "Drop your\ncapture folder here") : library ? T("Usa come libreria Master", "Use as master library") : T("Lasciala andare", "Let it go");
     }
 
@@ -72,7 +74,6 @@ public sealed partial class MainWindow
     private async void Start_Open(object? sender, RoutedEventArgs e) { if (StartList.SelectedItem is StartProject project) await Safely(() => OpenProjectAsync(project)); }
     private Task OpenProjectAsync(StartProject project)
     {
-        _droppedAt = null;
         return _session.OpenAsync(project.Card.Root);
     }
     private void Start_Selected(object? sender, SelectionChangedEventArgs e) => Sky.Lit = StartList.SelectedIndex;

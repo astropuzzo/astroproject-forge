@@ -3,7 +3,7 @@
 AstroProject Forge prepara un progetto per PixInsight WeightedBatchPreprocessing senza modificare i file originali.
 
 1. **Trascina la cartella della notte** sulla finestra. Light e Flat insieme vanno bene, e anche più soggetti. Una cartella che contiene solo Master Dark e Bias diventa la tua libreria Master e resta memorizzata.
-2. **Guarda la mappa.** Passa su una notte per vedere che cosa la calibra e perché; cliccala per vedere i suoi file e lasciarne fuori qualcuno. In ambra c’è ciò che aspetta una risposta: clicca lì per vedere che cosa manca o per scegliere.
+2. **Guarda le notti.** Ogni anello è una notte. Passaci sopra per leggere quando hai ripreso e che cosa la calibra; cliccala per vedere i suoi file e lasciarne fuori qualcuno. In ambra c’è ciò che aspetta una risposta: clicca lì per vedere che cosa manca o per scegliere.
 3. **Controlla il nome**, dove **salvare** il progetto e la cartella dei **risultati** di WBPP, in basso.
 4. **Crea progetto**, poi **Apri in PixInsight**. WBPP si apre compilato e non parte da solo: controlla **Calibration**, poi premi **Run**.
 
@@ -11,7 +11,7 @@ Un’altra notte sullo stesso soggetto? Trascina la sua cartella: l’app trova 
 
 Nella cartella ci sono più soggetti? In alto trovi un pulsante per ognuno, oppure **Altri N soggetti** quando sono molti: l’elenco mostra le ore di ciascuno per filtro. Sono progetti separati; **Tutti insieme** ne fa uno solo.
 
-Clicca il campo inquadrato, in alto a sinistra nella mappa, per correggere camera, telescopio, riduttore o pixel. Clicca il nome di un filtro per dire quale filtro è davvero. In una notte aperta ogni voce si può cambiare: filtro, gain, offset, temperatura e notte. **Elenco** mostra lo stesso progetto come cartelle, sessioni e file; **Cartelle** dice da dove arrivano i file, e ne aggiunge o ne toglie. In **Impostazioni** trovi la lingua, le animazioni, l’ora in cui cambia la notte, i valori da usare quando un file non li dice e lo spazio da lasciare libero sul disco.
+Clicca il campo inquadrato, in alto a sinistra, per correggere camera, telescopio, riduttore o pixel. Clicca il nome di un filtro per dire quale filtro è davvero. In una notte aperta ogni voce si può cambiare: filtro, gain, offset, temperatura e notte. **Elenco** mostra lo stesso progetto come cartelle, sessioni e file; **Cartelle** dice da dove arrivano i file, e ne aggiunge o ne toglie. In **Impostazioni** trovi la lingua, le animazioni, l’ora in cui cambia la notte, i valori da usare quando un file non li dice, lo spazio da lasciare libero sul disco e gli aggiornamenti, che si scaricano da soli e si installano quando lo chiedi tu.
 
 Nel progetto trovi anche l’icona `.xpsm` e lo script `.js`, per aprire WBPP a mano. L’apertura diretta richiede PixInsight 1.9.4 o successivo nel percorso d’installazione standard.
 
@@ -32,7 +32,7 @@ Clicca il posto in ambra, oppure **Mostra** in basso. L’app dice che cosa serv
 
 ## Quando un file e la sua cartella non vanno d’accordo
 
-Con i filtri cambiati a mano capita che il file dica HOO e tu lo abbia messo nella cartella SIOIII. L’app lo chiede in basso, con le due risposte pronte, e mentre leggi la domanda accende sulla mappa le pose di cui parla.
+Con i filtri cambiati a mano capita che il file dica HOO e tu lo abbia messo nella cartella SIOIII. L’app lo chiede in basso, con le due risposte pronte, e mentre leggi la domanda accende le pose di cui parla.
 
 ## Prima di premere Run
 

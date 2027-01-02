@@ -1,5 +1,30 @@
 # AstroProject Forge — note di rilascio
 
+## 2.2.0 — 2 gennaio 2027
+
+**Una notte, un anello**
+
+La mappa a rettangoli della 2.1 era confusa. Al suo posto ogni notte è un anello attorno al polo, come le scie delle stelle.
+
+- L’angolo è l’ora, dalla sera a sinistra all’alba a destra: ogni posa sta dove l’hai scattata, e le pause si vedono. La notte più vecchia è al centro.
+- Un solo colore per filtro, lo stesso in tutta l’app.
+- Un filo chiaro segna quando la Luna era sopra l’orizzonte. L’ora si calcola dal luogo scritto nei file; se manca, resta solo la fase.
+- Passando su una notte leggi al centro data, ore, pose, orario e Luna. Sotto restano accesi i Flat, i Dark e i Bias che la calibrano. Un clic la apre di fianco.
+- Anche Flat, Dark, Bias, filtri e telescopio si raccontano al centro: nessun riquadro copre più quello che stai guardando.
+- I file girano come stelle mentre vengono letti e si chiudono negli anelli con un solo movimento, che parte dal cielo della pagina iniziale. Durante la copia gli anelli si riaccendono file per file.
+
+**Aggiornamenti che si scaricano da soli**
+
+- Quando esce una versione nuova l’app la scarica e la verifica, poi mostra un pulsante in alto. L’installazione parte solo quando la chiedi tu.
+- In **Impostazioni** si può spegnere, si possono ricevere anche le versioni di prova, e **Novità** apre la pagina della versione.
+- Dalla 2.1 questa versione si installa ancora da **Impostazioni**: lo scaricamento automatico vale dalla prossima.
+
+**Correzioni**
+
+- La fase della Luna tiene conto della sua orbita reale: prima poteva sbagliare di qualche punto percentuale.
+- “Manca Dark (1/12)” ora è “1 senza Dark”.
+- Nelle finestre strette la notte aperta non copre più metà del disegno.
+
 ## 2.1.0 — 1 gennaio 2027
 
 L’app torna a fare una cosa sola, e meglio: mettere in ordine le sessioni dello stesso soggetto, dare a ognuna i suoi Master e preparare il progetto per PixInsight. Adesso lo fa davanti ai tuoi occhi.

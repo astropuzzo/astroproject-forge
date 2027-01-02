@@ -35,6 +35,8 @@ public sealed class StartSky : MovingControl
     public bool Turning { get => _turning; set { value &= Manual || !Motion.Reduced; if (_turning == value) return; _turning = value; Wake(); } }
     /// <summary>The project to pick out, or -1.</summary>
     public int Lit { get => _lit; set { if (_lit == value) return; _lit = value; Wake(); } }
+    /// <summary>What everything turns around.</summary>
+    public Point Pole => _pole;
     /// <summary>The project under the pointer, or -1; and the one pressed.</summary>
     public event Action<int>? Pointed, Picked;
 
