@@ -4,12 +4,12 @@
 
 AstroProject Forge organizza acquisizioni FITS/XISF multisessione per PixInsight WeightedBatchPreprocessing. Ricostruisce le notti oltre la mezzanotte, separa filtri e sessioni ottiche, abbina Flat/Dark/Bias e genera la struttura e le Grouping Keywords richieste dal progetto.
 
-![Il progetto come mappa: notti, filtri e ciò che le calibra](images/project-it.png)
+![Ogni notte è un anello: le ore di ripresa, i filtri e ciò che le calibra](images/project-it.png)
 
 ## Come funziona
 
 1. **Trascina la cartella della notte** sulla finestra. Light e Flat insieme vanno bene, e anche più soggetti. Una cartella che contiene solo Master Dark e Bias diventa la tua libreria Master e resta memorizzata.
-2. **Guarda la mappa.** Passa su una notte per vedere che cosa la calibra e perché; cliccala per vedere i suoi file e lasciarne fuori qualcuno. In ambra c’è ciò che aspetta una risposta: clicca lì per vedere che cosa manca o per scegliere.
+2. **Guarda le notti.** Ogni anello è una notte. Passaci sopra per leggere quando hai ripreso e che cosa la calibra; cliccala per vedere i suoi file e lasciarne fuori qualcuno. In ambra c’è ciò che aspetta una risposta: clicca lì per vedere che cosa manca o per scegliere.
 3. **Controlla il nome**, dove **salvare** il progetto e la cartella dei **risultati** di WBPP, in basso.
 4. **Crea progetto**, poi **Apri in PixInsight**. WBPP si apre compilato e non parte da solo: controlla **Calibration**, poi premi **Run**.
 

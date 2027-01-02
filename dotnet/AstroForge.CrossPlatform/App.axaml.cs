@@ -41,12 +41,10 @@ public sealed partial class App : Application
         var paths = args.Where(arg => !arg.StartsWith("--") && (File.Exists(arg) || Directory.Exists(arg))).SelectMany(Expand).ToList();
         if (paths.Count > 0) await session.AddAsync(paths);
         if (!session.State.CheckForUpdates) return;
-        try
-        {
-            if (await window.Updates.LookAsync() && session.Notice.Length == 0)
-                session.Say(T($"È uscita la {window.Updates.Available}: si installa da Impostazioni.", $"{window.Updates.Available} is out: install it from Settings."));
-        }
-        catch (Exception exception) { new StructuredEventLog().Write("Warning", "AF-UPDATE-CHECK-001", "Controllo aggiornamenti non riuscito", exception); }
+        await window.Updates.LookAsync();
+        // The button at the top says it too; these words are for whoever has just opened the app.
+        if (window.Updates is { Available: { } version } updates && session.Notice.Length == 0 && session.IsEmpty)
+            session.Say(updates.IsReady ? T($"La {version} è pronta: la installi dal pulsante in alto.", $"{version} is ready: install it from the button at the top.") : T($"È uscita la {version}: la scarichi dal pulsante in alto.", $"{version} is out: download it from the button at the top."));
     }
 
     /// <summary>A 1.x project file only pointed at folders: open those.</summary>

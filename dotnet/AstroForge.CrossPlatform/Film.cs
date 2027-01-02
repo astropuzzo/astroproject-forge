@@ -18,7 +18,7 @@ namespace AstroForge.CrossPlatform;
 internal static class Film
 {
     private const int Rate = 60;
-    private const double Start = 4, Lasts = Start + 21.4;
+    private const double Start = 4, Look = 2.2, Lasts = Start + Look + 21.4;
 
     /// <param name="only">Moments in seconds, separated by commas: saved as pictures instead of a film.</param>
     /// <param name="part">"2/4": only the second of four pieces, so that several can be drawn at once and joined.</param>
@@ -76,7 +76,9 @@ internal static class Film
         var copied = window.Session.FilesToCopy();
         var bytes = window.Session.ToCopy()?.Bytes ?? 0;
         map.Advance(0);
-        map.Watch(drop);
+        map.Clear();
+        (map.Pole, sky.IsVisible, sky.Opacity) = (sky.Pole, true, 1);
+        map.Watch();
         map.Read(files);
         map.Show(data);
 
@@ -88,18 +90,17 @@ internal static class Film
         };
         var steps = new Queue<(double At, Action Do)>([(12.1, map.Click), (14.3, map.Click), (15.3, () => Copy(0)), (19.6, () => window.Rehearse(null))]);
         void Copy(int count) => window.Rehearse(new(count, copied.Count, "", bytes * count / Math.Max(1, copied.Count), bytes, Source: count > 0 ? copied[count - 1] : null));
-        var (under, since, done) = ((object?)null, 0d, 0);
-        map.Hovered += (item, _) => (under, since) = (item, double.NaN);
+        var done = 0;
         for (var frame = 0; frame < (Lasts - Start) * Rate; frame++)
         {
             var now = (double)frame / Rate;
-            while (steps.Count > 0 && steps.Peek().At <= now) steps.Dequeue().Do();
-            if (now > 15.6) for (var until = Math.Min(copied.Count, (int)((now - 15.6) / 3.9 * copied.Count)); done < until;) Copy(++done);
-            Move(now);
-            // The explanation waits for the pointer to rest, in the time of the film.
-            if (double.IsNaN(since)) since = now;
-            if (under is not null && now - since > 0.25) { window.ShowTip(); under = null; }
+            // The nights are left alone for a moment before the pointer comes.
+            var told = now - Look;
+            while (steps.Count > 0 && steps.Peek().At <= told) steps.Dequeue().Do();
+            if (told > 15.6) for (var until = Math.Min(copied.Count, (int)((told - 15.6) / 3.9 * copied.Count)); done < until;) Copy(++done);
+            Move(told);
             map.Advance(now);
+            if (sky.IsVisible) sky.Advance(Start + now);
             if (!Shoot((int)(Start * Rate) + frame)) break;
         }
         if (encoder is null) return;

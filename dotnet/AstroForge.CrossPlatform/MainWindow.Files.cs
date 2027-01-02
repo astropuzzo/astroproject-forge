@@ -81,7 +81,7 @@ public sealed partial class MainWindow
     {
         DetailDot.IsVisible = (folder.Night?.Swatch ?? folder.Colours) is not null;
         DetailDot.Colours = folder.Night?.Swatch ?? folder.Colours;
-        DetailHead.Text = folder.Night is { } night ? $"{night.Night}, {night.Filter}" : folder.Children.Count > 0 || folder.Key == "Results" ? folder.Title : $"{folder.Key[0] switch { 'F' => "Flat", 'D' => "Dark", _ => "Bias" }}: {folder.Title}";
+        DetailHead.Text = folder.Night is { } night ? $"{string.Join(' ', night.Night.Split(' ').Take(2))}, {night.Filter}" : folder.Children.Count > 0 || folder.Key == "Results" ? folder.Title : $"{folder.Key[0] switch { 'F' => "Flat", 'D' => "Dark", _ => "Bias" }}: {folder.Title}";
         DetailCheck.IsVisible = folder.Night is not null;
         DetailCheck.IsChecked = folder.Night?.Included;
         DetailPlace.Text = folder.Folder.Length == 0 ? T("La cartella si decide quando la calibrazione è completa", "The folder is settled once the calibration is complete")

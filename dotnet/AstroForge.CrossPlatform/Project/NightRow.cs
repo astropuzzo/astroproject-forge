@@ -112,10 +112,12 @@ public sealed class NightRow
         if (open.Count > 0)
         {
             var choose = open.Any(result => result.Candidates.Any(candidate => candidate.Compatible && candidate.MissingRequired.Count == 0));
-            var part = open.Count == results.Count ? "" : $" ({open.Count}/{results.Count})";
-            var said = (choose ? T($"Scegli {kind}", $"Choose {kind}") : T($"Manca {kind}", $"{kind} missing")) + part;
+            var some = open.Count < results.Count;
+            var said = choose ? T($"Scegli {kind}", $"Choose {kind}") + (some ? T($" per {open.Count}", $" for {open.Count}") : "")
+                : some ? T($"{open.Count} senza {kind}", $"{open.Count} without {kind}") : T($"Manca {kind}", $"{kind} missing");
             var why = choose ? T("Più di uno va bene: scegli quale usare", "More than one fits: choose which to use") : T("Apri per vedere i più vicini e che cosa li distingue", "Open to see the nearest ones and how they differ");
-            return new(this, kind, said, said, why, true, why);
+            var full = some && !choose ? T($"{UiFormat.Count(open.Count, "posa", "pose")} senza {kind}", $"{UiFormat.Count(open.Count, "frame", "frames")} without {kind}") : said;
+            return new(this, kind, said, full, why, true, why);
         }
         var index = results.ToList().FindIndex(result => result.Selected is not null);
         var frames = results.Select(result => result.Selected!.Frame).Distinct().ToList();
@@ -272,8 +274,11 @@ public sealed class NightRow
     public static IReadOnlyList<IBrush> SwatchOf(FilterIdentity identity)
     {
         static IBrush Of(string hex) => new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.Parse(hex));
-        if (identity.Lines.Count > 0)
-            return identity.Lines.OrderByDescending(line => line.WavelengthNm).Select(line => Of(line.Name switch { "SII" => "#B23A3A", "Hα" or "NII" => "#E5614E", "OIII" => "#3FB8A6", _ => "#5B9BE6" })).Distinct().ToList();
+        // One colour for each filter, two-line ones included: it has to be told from the others at a glance, not analysed.
+        var lines = identity.Lines.Select(line => line.Name).ToHashSet();
+        if (lines.Count > 2) return [Of("#DDBB72")];
+        if (lines.Count == 2) return [Of(lines.Contains("SII") ? "#E27A70" : lines.Contains("Hα") ? "#58C4B4" : "#9A8FE0")];
+        if (lines.Count == 1) return [Of(lines.Single() switch { "SII" => "#C85A78", "Hα" or "NII" => "#EE6E58", "OIII" => "#4FB9C8", _ => "#6E9BE8" })];
         return [Of((identity.Product?.Channel ?? identity.DisplayName) switch { "R" => "#E8604F", "G" => "#5DB075", "B" => "#5B9BE6", "L" => "#D5D8DC", _ => "#7C828A" })];
     }
 }

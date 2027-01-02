@@ -25,90 +25,55 @@ public sealed partial class MainWindow
 {
     private bool _asList;
 
-    private Point? _droppedAt;
-
     private void PrepareMap()
     {
         MapArea.LayoutUpdated += (_, _) => PlaceMap();
         Map.Moved += ShowAround;
-        Map.SkyChanged += ShowAround;
-        Map.Hovered += (item, box) => { _tipWait.Stop(); HideTip(); if (item is null) return; (_tipOf, _tipAt) = (item, box); _tipWait.Start(); };
+        Map.SkyChanged += () => { if (!Map.InSky && !_session.IsEmpty) Sky.IsVisible = false; ShowAround(); };
+        Map.Tell = Tell;
+        Map.Hovered += (_, _) => AutomationProperties.SetHelpText(Map, string.Join(". ", Map.Telling ?? []));
         Map.Picked += MapPicked;
         Map.Toggled += session => { if (_copying is null && session.Tag is NightRow row) _session.Include(row.Lights, !row.Included); };
-        _tipWait.Tick += (_, _) => { _tipWait.Stop(); ShowTip(); };
-        HideTip();
     }
 
     // ---- What is under the pointer, in words ----
 
-    private readonly DispatcherTimer _tipWait = new() { Interval = TimeSpan.FromMilliseconds(220) };
-    private object? _tipOf;
-    private Rect _tipAt;
-
-    private void HideTip() => Tip.Opacity = 0;
-
-    internal void ShowTip()
+    /// <summary>What the middle of the rings says about a calibration, a filter or the telescope: the name first, then what matters most.</summary>
+    private IReadOnlyList<string> Tell(object item)
     {
-        TipLines.Children.Clear();
-        switch (_tipOf)
+        var says = new List<string>();
+        switch (item)
         {
-            case MapSession { Tag: NightRow row }:
-                Head($"{row.Count}, {row.Total}");
-                Say(row.DataText);
-                foreach (var cell in row.Cells) Pair(cell.Name, cell.NeedsYou ? cell.Why : cell.Why.Length > 0 ? cell.Why : cell.Value, cell.NeedsYou);
-                Hint(row.Included ? T("Clicca per vedere i file", "Click to see the files") : T("È fuori dal progetto. Aprila per rimetterla", "It is out of the project. Open it to put it back"));
-                break;
             case MapTrack { Tag: CalibrationCell cell } track:
-                Head(cell.Value);
-                if (cell.Why.Length > 0 && cell.Why != cell.Value) Say(cell.Why);
-                Say(T($"Per {UiFormat.Count(track.Serves.Sum(FramesOf), "posa", "pose")} in {UiFormat.Count(track.Serves.Count, "sessione", "sessioni")}", $"For {UiFormat.Count(track.Serves.Sum(FramesOf), "frame", "frames")} in {UiFormat.Count(track.Serves.Count, "session", "sessions")}"));
-                if (!cell.NeedsYou && track.Files.Count == 1) Say(Path.GetFileName(track.Files[0]));
-                Hint(cell.NeedsYou ? T("Clicca per scegliere", "Click to choose") : T("Clicca per cambiarlo", "Click to change it"));
+                var frames = track.Serves.Sum(session => ((NightRow)Map.Data!.Sessions[session].Tag).Items.Count);
+                Name(cell.Value);
+                // What was being looked for says more than how many wait for it.
+                if (cell.NeedsYou && cell.Row.Asked(cell.Kind) is { Length: > 0 } asked) says.AddRange(asked.TrimEnd('.').Split(". "));
+                else if (!cell.NeedsYou && cell.Why.Length > 0 && cell.Why != cell.Value) says.Add(cell.Why);
+                if (!cell.NeedsYou) says.Add(T($"Per {UiFormat.Count(frames, "posa", "pose")} in {UiFormat.Count(track.Serves.Count, "sessione", "sessioni")}", $"For {UiFormat.Count(frames, "frame", "frames")} in {UiFormat.Count(track.Serves.Count, "session", "sessions")}"));
+                says.Add(cell.NeedsYou ? T("Clicca per scegliere", "Click to choose") : T("Clicca per cambiarlo", "Click to change it"));
                 break;
             case MapLane { Tag: NightRow row } lane:
-                Head(row.FilterFull);
-                if (lane.Bands.Count > 0) Say(T("Lascia passare ", "Lets through ") + string.Join(", ", lane.Bands.Select(band => band.To - band.From < 30 ? $"{UiFormat.Number((band.From + band.To) / 2, "0")} nm" : T($"da {UiFormat.Number(band.From, "0")} a {UiFormat.Number(band.To, "0")} nm", $"{UiFormat.Number(band.From, "0")} to {UiFormat.Number(band.To, "0")} nm"))));
-                if (row.Lights[0].FilterName.Value is not null) Hint(T("Clicca se è un altro filtro", "Click if it is another filter"));
+                Name(row.FilterFull);
+                if (lane.Bands.Count > 0) says.Add(T("Lascia passare ", "Lets through ") + string.Join(", ", lane.Bands.Select(band => band.To - band.From < 30 ? $"{UiFormat.Number((band.From + band.To) / 2, "0")} nm" : T($"da {UiFormat.Number(band.From, "0")} a {UiFormat.Number(band.To, "0")} nm", $"{UiFormat.Number(band.From, "0")} to {UiFormat.Number(band.To, "0")} nm"))));
+                if (row.Lights[0].FilterName.Value is not null) says.Add(T("Clicca se è un altro filtro", "Click if it is another filter"));
                 break;
-            case MapRig { Tag: InstrumentProfile gear } rig:
-                Head(gear.Camera.DisplayName);
-                Say(Optics(gear));
-                if (Field(gear) is { } field) Say(field);
-                Say(T("Il disco è la Luna piena, alla stessa scala", "The disc is the full Moon, to the same scale"));
-                Hint(T("Clicca per correggere camera e telescopio", "Click to correct camera and telescope"));
+            case MapRig { Tag: InstrumentProfile gear }:
+                says.Add(gear.Camera.DisplayName);
+                says.Add(Optics(gear));
+                says.Add(T("Il disco è la Luna piena, in scala", "The disc is the full Moon, to scale"));
+                says.Add(T("Clicca per correggerli", "Click to correct them"));
                 break;
-            default: return;
         }
-        // The size asked for counts the margin: the last place must not weigh on the new one.
-        Tip.Margin = default;
-        Tip.Measure(new(Root.Bounds.Width, Root.Bounds.Height));
-        var (size, gap) = (Tip.DesiredSize, 12);
-        // Beside a night, above a line: never over what it explains.
-        var beside = _tipOf is MapSession;
-        var end = Detail.IsVisible ? Root.Bounds.Width - Map.Inset.Right : Root.Bounds.Width - 12;
-        var x = beside ? _tipAt.Right + gap + size.Width < end ? _tipAt.Right + gap : _tipAt.X - gap - size.Width : Math.Clamp(_tipAt.X, 12, Math.Max(12, end - size.Width));
-        var y = beside ? _tipAt.Y : _tipAt.Y - size.Height - gap > 56 ? _tipAt.Y - size.Height - gap : _tipAt.Bottom + gap;
-        Tip.Margin = new(Math.Max(12, x), Math.Clamp(y, 56, Math.Max(56, Root.Bounds.Height - size.Height - 12)), 0, 0);
-        Tip.Opacity = 1;
-        AutomationProperties.SetHelpText(Map, string.Join(". ", TipLines.Children.SelectMany(line => line is TextBlock text ? [text.Text] : line is Grid pair ? pair.Children.OfType<TextBlock>().Select(part => part.Text) : [])));
+        return says;
 
-        int FramesOf(int session) => _rows.Count == 0 ? 0 : ((NightRow)Map.Data!.Sessions[session].Tag).Items.Count;
-        void Head(string text) => TipLines.Children.Add(new TextBlock { Text = text, FontWeight = FontWeight.SemiBold, FontSize = 15, TextWrapping = TextWrapping.Wrap, Margin = new(0, 0, 0, 2) });
-        void Say(string text) => TipLines.Children.Add(Quiet(text));
-        void Hint(string text) => TipLines.Children.Add(new TextBlock { Text = text, FontSize = 12.5, FontWeight = FontWeight.Medium, TextWrapping = TextWrapping.Wrap, Margin = new(0, 5, 0, 0) });
-        void Pair(string name, string text, bool asks)
-        {
-            var (label, said) = (new TextBlock { Text = name, FontSize = 12.5, FontWeight = FontWeight.Medium }, new TextBlock { Text = text, FontSize = 12.5, TextWrapping = TextWrapping.Wrap, Foreground = Brush(asks ? "Ask" : "Quiet") });
-            Grid.SetColumn(said, 1);
-            TipLines.Children.Add(new Grid { ColumnDefinitions = new("42,*"), Children = { label, said } });
-        }
+        // "Master Dark, 300 s, gain 100" is a name and its details.
+        void Name(string text) => says.AddRange(text.Split(", ", 2));
     }
 
     private async void MapPicked(object? item, Rect box) => await Safely(async () =>
     {
         if (_copying is not null) return;
-        _tipWait.Stop();
-        HideTip();
         Anchor.Margin = new(Math.Clamp(box.X + 12, 0, Math.Max(0, Root.Bounds.Width - 20)), box.Bottom, 0, 0);
         switch (item)
         {
@@ -120,17 +85,18 @@ public sealed partial class MainWindow
         }
     });
 
-    private double DetailWidth => Map.Low ? ProjectPage.Bounds.Width < 900 ? ProjectPage.Bounds.Width : 820 : Math.Clamp(ProjectPage.Bounds.Width * 0.38, 440, 720);
+    private double DetailWidth => Map.Low ? 820 : Math.Clamp(ProjectPage.Bounds.Width * 0.38, 440, 720);
 
     /// <summary>In the list the open night takes the place of the table; on the map it lies beside it, and the nights make room.</summary>
     private void PlaceDetail()
     {
-        var wide = DetailWidth;
+        // Where the rings would be too small to read it takes the whole page, rather than half of them.
+        var fits = ProjectPage.Bounds.Width - DetailWidth - 20 > (Map.Low ? 620 : 400);
+        var wide = fits ? DetailWidth : ProjectPage.Bounds.Width;
         var beside = !_asList && Detail.IsVisible;
         (Detail.HorizontalAlignment, Detail.Width) = _asList ? (Avalonia.Layout.HorizontalAlignment.Stretch, double.NaN) : (Avalonia.Layout.HorizontalAlignment.Right, wide);
         Detail.Margin = _asList ? new(Panes.ColumnDefinitions[0].Width.Value + Panes.ColumnSpacing, 0, 0, 0) : default;
-        // With little room left it covers the last nights instead: thinner columns could not be read.
-        MapArea.Margin = new(0, 0, beside && ProjectPage.Bounds.Width - wide > 620 ? wide + 20 : 0, 0);
+        MapArea.Margin = new(0, 0, beside && fits ? wide + 20 : 0, 0);
         DetailClose.Content = _asList ? T("‹ Tutte le sessioni", "‹ Every session") : T("Chiudi", "Close");
     }
 
@@ -138,7 +104,6 @@ public sealed partial class MainWindow
     {
         if (!MapArea.IsEffectivelyVisible || MapArea.Bounds.Width < 1 || MapArea.TranslatePoint(default, Map) is not { } corner) return;
         Map.Inset = new(corner.X, corner.Y, Map.Bounds.Width - corner.X - MapArea.Bounds.Width, Map.Bounds.Height - corner.Y - MapArea.Bounds.Height);
-        if (LibraryButton.TranslatePoint(new(LibraryButton.Bounds.Width / 2, LibraryButton.Bounds.Height / 2), Map) is { } library) Map.Library = library;
     }
 
     /// <summary>Title and bar leave the window to the sky, and come back with the nights.</summary>
@@ -148,25 +113,25 @@ public sealed partial class MainWindow
         (TopLeft.Opacity, TopRight.Opacity, ProjectPage.Opacity, SaveBar.Opacity) = (around, around, around, around);
         SaveBar.RenderTransform = around < 1 ? new TranslateTransform(0, 26 * (1 - around)) : null;
         TopLeft.IsHitTestVisible = TopRight.IsHitTestVisible = ProjectPage.IsHitTestVisible = SaveBar.IsHitTestVisible = around > 0.5;
-        if (Map.Landed is { } landed) Summary.Text = SummaryOf(landed.Seconds, landed.Frames, landed.Nights);
-        else if (_counting) Summary.Text = SummaryOf();
-        _counting = Map.Landed is not null;
+        // The sky of the start page goes as the one of the reading comes, from the same pole.
+        if (_session.IsEmpty || !Sky.IsVisible || !Map.InSky) return;
+        Sky.Opacity = Math.Max(0, 1 - Map.Opened / 0.9);
+        Sky.IsVisible = Sky.Opacity > 0;
     }
-    private bool _counting;
 
     private void View_Click(object? sender, RoutedEventArgs e) => ShowAsList(!_asList);
     internal void ShowAsList(bool list)
     {
         _asList = list;
         ShowView();
-        if (!list && _session.IsReading && Map.IsEmpty) Map.Watch(null, _session.Sources.Count == 0);
+        if (!list && _session.IsReading && Map.IsEmpty) Map.Watch(_session.Sources.Count == 0);
         ShowPane();
     }
     private void ShowView()
     {
         Map.IsVisible = MapArea.IsVisible = !_asList;
         Panes.IsVisible = _asList;
-        ViewButton.Content = _asList ? T("Mappa", "Map") : T("Elenco", "List");
+        ViewButton.Content = _asList ? T("Notti", "Nights") : T("Elenco", "List");
         PlaceDetail();
         ShowAround();
     }
@@ -178,13 +143,11 @@ public sealed partial class MainWindow
         ShowView();
         if (_rows.Count > 0)
         {
-            // With a night or two there is room to say everything about the last one at once.
             var project = $"{_session.Target?.Key}|{string.Join('|', _session.Sources)}|{_session.Existing?.Root}";
-            if (!_asList && _open is null && _offered != project && MapPlan.Gutter + 240 * _rows.Select(row => row.Lights[0].SessionId.Value).Distinct().Count() + DetailWidth + 20 <= ProjectPage.Bounds.Width) OpenNight(_rows[0].Key);
-            Map.Show(MapOf(), _offered is not null && _offered != project && !Map.InSky, _droppedAt);
+            Map.Show(MapOf(), _offered is not null && _offered != project && !Map.InSky);
             _offered = project;
         }
-        else if (_session.IsReading && Map.IsEmpty && !_asList) Map.Watch(_droppedAt, _session.Sources.Count == 0);
+        else if (_session.IsReading && Map.IsEmpty && !_asList) Map.Watch(_session.Sources.Count == 0);
         else if (!_session.IsReading) Map.Clear();
     }
 
@@ -215,8 +178,8 @@ public sealed partial class MainWindow
         var lanes = _rows.GroupBy(KeyOf, StringComparer.OrdinalIgnoreCase).OrderByDescending(lane => lane.Sum(row => row.Lights.Sum(light => light.ExposureSeconds.Value ?? 0))).ToList();
         var rows = _rows.OrderBy(NightOf, StringComparer.Ordinal).ThenByDescending(row => row.Lights[0].ExposureSeconds.Value).ToList();
         int LaneOf(NightRow row) => lanes.FindIndex(lane => string.Equals(lane.Key, KeyOf(row), StringComparison.OrdinalIgnoreCase));
-        return new(Columns(nights), lanes.Select(lane => LaneFor([.. lane], focals)).ToList(), rows.Select(row => new MapSession(row.Key, nights.IndexOf(NightOf(row)), LaneOf(row), row.Lights[0].ExposureSeconds.Value ?? 0,
-            row.Lights.Select(light => light.Path).ToList(), row.Lights.Where(_session.IsExcluded).Select(light => light.Path).ToHashSet(PathIdentity.Comparer), row)).ToList(), Tracks(rows, LaneOf), Rig(rows));
+        return new(Columns(nights), Apart(lanes.Select(lane => LaneFor([.. lane], focals)).ToList()), rows.Select(row => new MapSession(row.Key, nights.IndexOf(NightOf(row)), LaneOf(row), row.Lights[0].ExposureSeconds.Value ?? 0,
+            row.Lights.Select(light => light.Path).ToList(), row.Lights.Where(_session.IsExcluded).Select(light => light.Path).ToHashSet(PathIdentity.Comparer), row.Lights.Select(light => HourOf(light)).ToList(), SaysOf(row), row)).ToList(), Tracks(rows, LaneOf), Rig(rows));
     }
 
     private List<MapNight> Columns(IReadOnlyList<string> nights)
@@ -229,7 +192,59 @@ public sealed partial class MainWindow
             // The year is written where it starts, not on every night.
             var month = known ? date.ToString(before?[..4] == night[..4] ? "MMM" : "MMM yyyy", Culture) : T("senza data", "no date");
             before = known ? night : before;
-            return new MapNight(night, known ? date.Day.ToString(Culture) : "?", month, moon.Item1, moon.Item2, _rows.Any(row => row.Lights[0].SessionId.Value == night && row.IsNew));
+            return new MapNight(night, known ? date.Day.ToString(Culture) : "?", month, moon.Item1, moon.Item2, _rows.Any(row => row.Lights[0].SessionId.Value == night && row.IsNew), MoonOver(night));
+        }).ToList();
+    }
+
+    /// <summary>When a frame began, on the clock of the place: 25.5 is half past one in the night that began the day before.</summary>
+    private static double? HourOf(FrameMetadata light) => light.CapturedAt.Value is { } at && DateTime.TryParseExact(light.SessionId.Value, "yyyy-MM-dd", null, DateTimeStyles.None, out var night)
+        && ((light.SiteUtcOffset is null ? at.LocalDateTime : at.DateTime) - night).TotalHours is > 6 and < 42 and var hour ? hour : null;
+
+    private IReadOnlyList<(double From, double To)> MoonOver(string? night)
+    {
+        if (!DateOnly.TryParseExact(night, "yyyy-MM-dd", out var date) || _rows.FirstOrDefault(row => row.Lights[0].SessionId.Value == night)?.Lights[0] is not { CapturedAt.Value: { } at } light
+            || Degrees("SITELAT", "LAT-OBS") is not { } latitude || Degrees("SITELONG", "LONG-OBS") is not { } longitude || latitude == 0 && longitude == 0) return [];
+        return Moon.Up(date, latitude, longitude, light.SiteUtcOffset ?? TimeZoneInfo.Local.GetUtcOffset(at), 12, 36);
+
+        double? Degrees(params string[] names)
+        {
+            var text = names.Select(name => Convert.ToString(light.Headers.GetValueOrDefault(name), CultureInfo.InvariantCulture)?.Trim()).FirstOrDefault(value => !string.IsNullOrEmpty(value));
+            var parts = text?.TrimStart('+', '-').Split([' ', ':'], StringSplitOptions.RemoveEmptyEntries).Select(part => double.TryParse(part, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : double.NaN).ToArray();
+            if (parts is not { Length: > 0 } || parts.Any(double.IsNaN)) return null;
+            return (text!.StartsWith('-') ? -1 : 1) * parts.Take(3).Select((part, rank) => part / Math.Pow(60, rank)).Sum();
+        }
+    }
+
+    /// <summary>A night as one would tell it: when, how much, from what hour to what hour, and under which Moon.</summary>
+    private List<string> SaysOf(NightRow row)
+    {
+        static string Clock(double hour) { var minutes = (int)Math.Round(hour * 60) % 1440; return $"{minutes / 60}:{minutes % 60:00}"; }
+        var night = row.Lights[0].SessionId.Value;
+        var says = new List<string> { DateTime.TryParseExact(night, "yyyy-MM-dd", null, DateTimeStyles.None, out var date) ? date.ToString("d MMMM", Culture) : T("Senza data", "No date"), $"{row.Total}, {row.Count}" };
+        var hours = row.Lights.Select(HourOf).OfType<double>().ToList();
+        var exposure = (row.Lights[0].ExposureSeconds.Value ?? 0) / 3600;
+        says.Add(row.Filter + (hours.Count == 0 ? T(", ora non scritta nei file", ", the files do not say the hour") : T($", dalle {Clock(hours.Min())} alle {Clock(hours.Max() + exposure)}", $", from {Clock(hours.Min())} to {Clock(hours.Max() + exposure)}")));
+        if (Moon.Of(night) is { } moon)
+        {
+            var (up, lit) = (MoonOver(night), T($"Luna {moon.Lit * 100:0}%", $"Moon {moon.Lit * 100:0}%"));
+            var (rises, sets) = (up.Select(span => span.From).FirstOrDefault(hour => hour is > 18 and < 30), up.Select(span => span.To).FirstOrDefault(hour => hour is > 18 and < 30));
+            says.Add(lit + (up.Count == 0 ? "" : rises > 0 ? T($", sorge alle {Clock(rises)}", $", rises at {Clock(rises)}") : sets > 0 ? T($", tramonta alle {Clock(sets)}", $", sets at {Clock(sets)}")
+                : up.Any(span => span.From <= 18 && span.To >= 30) ? T(", su tutta la notte", ", up all night") : T(", sotto l’orizzonte", ", below the horizon")));
+        }
+        if (!row.Included) says.Add(T("Fuori dal progetto", "Out of the project"));
+        return says;
+    }
+
+    /// <summary>Two filters of one colour could not be told apart: the next ones are paler.</summary>
+    private static List<MapLane> Apart(List<MapLane> lanes)
+    {
+        var used = new Dictionary<Color, int>();
+        return lanes.Select(lane =>
+        {
+            var (tone, times) = (lane.Colours[0], used.GetValueOrDefault(lane.Colours[0]));
+            used[tone] = times + 1;
+            byte Paler(byte part) => (byte)(part + (245 - part) * Math.Min(0.75, times * 0.42));
+            return times == 0 ? lane : lane with { Colours = [Color.FromRgb(Paler(tone.R), Paler(tone.G), Paler(tone.B))] };
         }).ToList();
     }
 
@@ -259,8 +274,8 @@ public sealed partial class MainWindow
             // Dust and vignetting turn with the camera: worth reading without having to point at it.
             var turned = set is null ? 0 : rows_.SelectMany(row => row.Items).Where(item => item.FlatGroup?.Id == set.Id).Max(item => NightRow.Turned(item.Light, set.Representative) ?? 0);
             var note = turned > 1 ? ", " + NightRow.TurnedText(turned) : "";
-            tracks.Add(new(MapTrackKind.Flat, group.Key.Lane, Served(rows_), set is null ? [cell.Text, cell.Text.Split(" (")[0], cell.Name + "?"]
-                : set is { Frames.Count: > 1 } ? [T($"{set.Frames.Count} Flat del {day}", $"{set.Frames.Count} Flats, {day}") + note, T($"{set.Frames.Count} Flat del {day}", $"{set.Frames.Count} Flats, {day}"), $"{set.Frames.Count} Flat", "Flat"] : [T($"Master Flat del {day}", $"Master Flat, {day}") + note, T($"Master Flat del {day}", $"Master Flat, {day}"), "Flat"],
+            tracks.Add(new(MapTrackKind.Flat, group.Key.Lane, Served(rows_), set is null ? [cell.Text, cell.Name + "?"]
+                : set is { Frames.Count: > 1 } ? [T($"{set.Frames.Count} del {day}", $"{set.Frames.Count} from {day}") + note, T($"{set.Frames.Count} del {day}", $"{set.Frames.Count} from {day}")] : [T($"Master del {day}", $"Master from {day}") + note, T($"Master del {day}", $"Master from {day}")],
                 set is null, set?.Frames.Select(frame => frame.Path).ToList() ?? [], cell));
         }
         foreach (var (kind, cellOf, resultOf) in new (MapTrackKind, Func<NightRow, CalibrationCell>, Func<LightCalibrationAnalysis, MatchResult>)[] { (MapTrackKind.Dark, row => row.Dark, item => item.Dark), (MapTrackKind.Bias, row => row.Bias, item => item.Bias) })
@@ -270,8 +285,8 @@ public sealed partial class MainWindow
                 var frame = group.First().Frame;
                 var cell = CellOf(group.Select(part => cellOf(part.Row)), frame is null);
                 var exposure = group.First().Row.Lights[0].ExposureSeconds.Value is { } seconds ? $"{UiFormat.Seconds(seconds)}" : "";
-                IReadOnlyList<string> texts = frame is null ? [.. kind == MapTrackKind.Dark && exposure.Length > 0 ? [$"{cell.Text}, {exposure}"] : Array.Empty<string>(), cell.Text, cell.Text.Split(" (")[0], cell.Name + "?"]
-                    : [$"{cell.Name} {NightRow.TitleOf(frame, cell.Kind)}", $"{cell.Name} {ShortOf(frame, kind)}", cell.Name];
+                IReadOnlyList<string> texts = frame is null ? [.. kind == MapTrackKind.Dark && exposure.Length > 0 ? [$"{cell.Text}, {exposure}"] : Array.Empty<string>(), cell.Text, cell.Name + "?"]
+                    : [NightRow.TitleOf(frame, cell.Kind), ShortOf(frame, kind) is { Length: > 0 } brief ? brief : cell.Name];
                 tracks.Add(new(kind, -1, Served(group.Select(part => part.Row)), texts, frame is null, frame is null ? [] : [frame.Path], cell));
             }
         return tracks;

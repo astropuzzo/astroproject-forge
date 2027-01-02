@@ -3,7 +3,7 @@
 AstroProject Forge prepares a PixInsight WeightedBatchPreprocessing project without modifying the original files.
 
 1. **Drop the night's folder** on the window. Lights and Flats together are fine, and so are several targets. A folder that holds only master Darks and Bias becomes your master library and is remembered.
-2. **Look at the map.** Point at a night to see what calibrates it and why; click it to see its files and leave some out. Amber marks what needs an answer: click it to see what is missing or to choose.
+2. **Look at the nights.** Each ring is one night. Point at it to read when it was shot and what calibrates it; click it to see its files and leave some out. Amber marks what needs an answer: click it to see what is missing or to choose.
 3. **Check the name**, where to **save** the project and the **results** folder for WBPP, at the bottom.
 4. **Create project**, then **Open in PixInsight**. WBPP opens filled in and does not start by itself: check **Calibration**, then press **Run**.
 
@@ -11,7 +11,7 @@ Another night of the same target? Drop its folder: the app finds the project and
 
 Several targets in the folder? A button for each appears at the top, or **N more targets** when they are many: the list shows the hours of each in every filter. They are separate projects; **All together** makes a single one.
 
-Click the field at the top left of the map to correct camera, telescope, reducer or pixel size. Click a filter's name to say which filter it really is. In an open night every line can be changed: filter, gain, offset, temperature and night. **List** shows the same project as folders, sessions and files; **Folders** says where the files come from, and adds or removes them. **Settings** holds the language, the animations, the hour a new night starts, the values to use when a file does not give them, and the free space to leave on the drive.
+Click the field at the top left to correct camera, telescope, reducer or pixel size. Click a filter's name to say which filter it really is. In an open night every line can be changed: filter, gain, offset, temperature and night. **List** shows the same project as folders, sessions and files; **Folders** says where the files come from, and adds or removes them. **Settings** holds the language, the animations, the hour a new night starts, the values to use when a file does not give them, the free space to leave on the drive, and the updates, which download by themselves and are installed when you ask.
 
 The project also contains a `.xpsm` process icon and a `.js` launcher, to open WBPP by hand. Direct launch requires PixInsight 1.9.4 or newer in its standard installation location.
 

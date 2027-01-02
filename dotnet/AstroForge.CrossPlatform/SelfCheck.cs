@@ -108,9 +108,15 @@ internal static class SelfCheck
                 var shownMap = window.FindControl<ProjectMap>("Map")!;
                 shownMap.Deaf = true;
                 shownMap.Point(shownMap.Find(shown => shown.Sessions.MaxBy(item => item.Files.Count)));
-                window.ShowTip();
                 await Settle();
                 await Shot("pointed");
+                foreach (var (name, pick) in new (string, Func<MapData, object?>)[] { ("dark", shown => shown.Tracks.LastOrDefault(track => track.Kind == MapTrackKind.Dark)), ("flat", shown => shown.Tracks.FirstOrDefault(track => track.Kind == MapTrackKind.Flat)), ("filter", shown => shown.Lanes[0]), ("gear", shown => shown.Rig) })
+                {
+                    if (shownMap.Data is not { } shownNow || pick(shownNow) is null) continue;
+                    shownMap.Point(shownMap.Find(pick));
+                    await Settle();
+                    await Shot("pointed-" + name);
+                }
                 shownMap.Point(null);
                 if (After("--then") is { } later)
                 {
@@ -173,15 +179,13 @@ internal static class SelfCheck
             await session.AddAsync([asiair]);
             await Settle();
             Check(map.InSky && map.Around == 0 && Find<Grid>("ProjectPage").Opacity == 0, "durante la lettura il cielo prende tutta la finestra");
-            var counted = false;
             for (var step = 1; step <= 450; step++)
             {
                 map.Advance(step / 50d);
-                counted |= map.Landed is { Frames: > 0 and < 8 };
                 if (step == 90) await Shot("2-sky");
                 if (step == 150) await Shot("2-flight");
             }
-            Check(!map.InSky && map.Landed is null && counted && Find<Grid>("ProjectPage").Opacity == 1, "le pose devono arrivare una notte alla volta e poi fermarsi");
+            Check(!map.InSky && !map.IsMoving && !Find<StartSky>("Sky").IsVisible && Find<Grid>("ProjectPage").Opacity == 1, "le pose devono arrivare una notte alla volta e poi fermarsi");
             (Motion.Off, map.Manual) = (true, false);
             map.Selected = null;
             await Shot("2-no-library");
@@ -322,6 +326,13 @@ internal static class SelfCheck
             Check(session.Open == 0, "una scelta manuale valida deve restare valida");
             await Dialog("6-gear", new GearWindow(session.Gear[0]));
             await Dialog("6-settings", new SettingsWindow(session, window.Updates));
+            await CheckUpdatesAsync(session, Dialog);
+            var install = Find<Button>("UpdateButton");
+            (install.IsVisible, install.Content) = (true, Text.T("Installa la 99.0.0", "Install 99.0.0"));
+            await Settle();
+            await Shot("6-update-button");
+            Check(Find<StackPanel>("TopRight").Bounds.X >= Find<StackPanel>("TopLeft").Bounds.Right, "il pulsante dell’aggiornamento deve stare nella barra in alto");
+            install.IsVisible = false;
 
             await window.RunMainAsync();
             Check(session.CreatedRoot == projectRoot && Directory.EnumerateFiles(Path.Combine(projectRoot, "Light"), "*", SearchOption.AllDirectories).Count() == 16, $"aggiornamento non riuscito: {session.Notice}");
@@ -417,9 +428,9 @@ internal static class SelfCheck
             session.Changed -= Agree;
             Check(mismatched == 0 && Shown(other), $"nome e notti cambiano insieme: {mismatched}");
             Play(0.3);
-            Check(map.Landed is not null && !map.InSky, "le notti dell’altro soggetto devono arrivare una per volta");
+            Check(map.IsMoving && !map.InSky, "le notti dell’altro soggetto devono arrivare una per volta");
             Play(6);
-            Check(map.Landed is null, "e fermarsi");
+            Check(!map.IsMoving, "e fermarsi");
             Check((questions, session.Doubts.Count) is (0, 2) or (2, 0), $"le domande sui filtri riguardano solo il soggetto che si guarda: {questions}, {session.Doubts.Count}");
 
             // The list is on screen while another folder is read: back on the map everything is there.
@@ -500,35 +511,72 @@ internal static class SelfCheck
         Console.WriteLine($"{window.Session.Lights.Count} Light, {times.Count} immagini in {(times[^1] - times[0]) / 1000:0.0} s, scala {window.RenderScaling}, {window.Bounds.Width:0}x{window.Bounds.Height:0}: mediana {steps[steps.Count / 2]:0.0} ms, 95% {steps[(int)(steps.Count * 0.95)]:0.0} ms, peggiore {steps[^1]:0.0} ms");
     }
 
-    /// <summary>Hundreds of made-up projects in windows of any size: nothing may lie over anything else, or outside.</summary>
+    /// <summary>A made-up release: found, downloaded by itself or only when asked, recognised the next time, and thrown away when damaged.</summary>
+    private static async Task CheckUpdatesAsync(ProjectSession session, Func<string, Window, Task> dialog)
+    {
+        var (payload, downloads) = (new byte[300_000], 0);
+        new Random(3).NextBytes(payload);
+        const string file = "AstroProjectForge-99.0.0-win-x64-setup.exe", site = "https://github.com/astropuzzo/astroproject-forge/releases/";
+        var manifest = System.Text.Json.JsonSerializer.Serialize(new { schema = 1, product = "AstroProject Forge", channel = "Stable", version = "99.0.0", publishedAtUtc = DateTimeOffset.UnixEpoch, releaseNotesUrl = site + "tag/v99.0.0", signed = false,
+            installer = new { url = site + "download/v99.0.0/" + file, sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(payload)), sizeBytes = payload.Length, fileName = file } });
+        Updater Fresh() => new(session, new(new HttpClient(new Server(address =>
+        {
+            if (address.EndsWith("stable.json", StringComparison.Ordinal)) return new StringContent(manifest, System.Text.Encoding.UTF8, "application/json");
+            if (!address.EndsWith(file, StringComparison.Ordinal)) return null;
+            downloads++;
+            return new ByteArrayContent(payload);
+        })), platform: Core.Releases.ReleasePlatform.WindowsX64));
+        var path = Core.IO.AppDataPaths.Combine("Updates", file);
+        if (File.Exists(path)) File.Delete(path);
+        var before = session.State.DownloadUpdates;
+        session.State.DownloadUpdates = false;
+        var asked = Fresh();
+        Check(await asked.LookAsync() && asked is { Available: "99.0.0", IsReady: false } && downloads == 0, "senza il permesso l’aggiornamento si annuncia e non si scarica");
+        session.State.DownloadUpdates = true;
+        var alone = Fresh();
+        Check(await alone.LookAsync() && alone.IsReady && downloads == 1 && File.ReadAllBytes(path).AsSpan().SequenceEqual(payload), $"con il permesso si scarica da solo, intero: {alone.Problem}");
+        await dialog("6-update", new SettingsWindow(session, alone));
+        var again = Fresh();
+        Check(await again.LookAsync() && again.IsReady && downloads == 1, "già scaricato, non si scarica due volte");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        Check((await again.InstallAsync()).Length > 0 && !again.IsReady, "un file rovinato non si installa");
+        Check(await again.FetchAsync() && again.IsReady && downloads == 2, "e si può scaricare di nuovo");
+        session.State.DownloadUpdates = before;
+        File.Delete(path);
+    }
+
+    private sealed class Server(Func<string, HttpContent?> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(answer(request.RequestUri!.AbsoluteUri) is { } content ? new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = content } : new(System.Net.HttpStatusCode.NotFound));
+    }
+
+    /// <summary>Hundreds of made-up projects in windows of any size: every frame at its hour on its own ring, and nothing over anything else, or outside.</summary>
     private static void CheckPlans()
     {
         var random = new Random(4);
         for (var trial = 0; trial < 400; trial++)
         {
             var (nights, lanes) = (trial % 4 == 0 ? random.Next(40, 130) : random.Next(1, 40), random.Next(1, 9));
-            var sessions = new List<MapSession>();
-            for (var night = 0; night < nights; night++)
-                for (var lane = 0; lane < lanes; lane++)
-                    for (var part = random.Next(0, 3); part > 0; part--)
-                        sessions.Add(new($"{night}|{lane}|{part}", night, lane, new[] { 10d, 30, 60, 120, 180, 300, 600, 1200 }[random.Next(8)], Enumerable.Range(0, random.Next(1, 160)).Select(file => $"{night}-{lane}-{part}-{file}").ToList(), new HashSet<string>(), night));
-            if (sessions.Count == 0) continue;
-            var tracks = Enumerable.Range(0, random.Next(1, 6)).Select(set => new MapTrack((MapTrackKind)random.Next(3), random.Next(lanes), Enumerable.Range(0, sessions.Count).Where(_ => random.Next(3) == 0).DefaultIfEmpty(0).ToList(), ["Dark 300 s", "Dark"], random.Next(4) == 0, ["x"], set)).ToList();
-            var data = new MapData(Enumerable.Range(0, nights).Select(night => new MapNight($"{night}", $"{night}", "set", 0.5, true, false)).ToList(), Enumerable.Range(0, lanes).Select(lane => new MapLane($"{lane}", "", new Avalonia.Media.Color[random.Next(1, 5)], [], lane)).ToList(), sessions, tracks, null);
-            var size = new Size(random.Next(500, 2500), random.Next(300, 1300));
-            var plan = new MapPlan(data, size, low: trial % 3 == 0);
-            var where = $"prova {trial}: {nights} notti, {lanes} filtri, {size}";
-            var strokes = sessions.SelectMany((session, index) => Enumerable.Range(0, session.Files.Count).Select(file => (session.Night, session.Lane, Place: plan.PlaceOf(index, file)))).ToList();
-            Check(plan.Left(nights) <= size.Width + 0.01, $"{where}: l’ultima notte esce dalla finestra");
-            Check(strokes.All(stroke => stroke.Place.Length > 0 && stroke.Place.X >= plan.Left(stroke.Night) - 0.01 && stroke.Place.X + stroke.Place.Length <= plan.Left(stroke.Night) + plan.Column + 0.01 && stroke.Place.Y > plan.Top(stroke.Lane) - 1 && stroke.Place.Y < plan.Base(stroke.Lane)), $"{where}: una posa esce dalla sua notte");
-            foreach (var cell in strokes.GroupBy(stroke => (stroke.Night, stroke.Lane)))
+            var sessions = Enumerable.Range(0, nights).Select(night =>
             {
-                var rows = cell.GroupBy(stroke => Math.Round(stroke.Place.Y, 3)).Select(row => row.OrderBy(stroke => stroke.Place.X).ToList()).OrderBy(row => row[0].Place.Y).ToList();
-                Check(rows.Zip(rows.Skip(1), (one, next) => next[0].Place.Y - one[0].Place.Y).All(step => step >= plan.Pitch * 0.99) && rows.All(row => row.Zip(row.Skip(1), (one, next) => next.Place.X - one.Place.X - one.Place.Length).All(gap => gap > 0)), $"{where}: due pose si sovrappongono");
-            }
-            var boxes = plan.Boxes.SelectMany(item => item.Value.Select(box => (item.Key, box))).ToList();
-            Check(boxes.All(one => boxes.All(other => ReferenceEquals(one.Key, other.Key) || one.box.Deflate(0.5).Intersect(other.box.Deflate(0.5)) is { Width: <= 0 } or { Height: <= 0 })), $"{where}: due calibrazioni si sovrappongono");
-            Check(plan.Density == MapDensity.Dense || plan.Bottom <= size.Height + 0.5, $"{where}: la mappa è più alta del posto che ha");
+                var (exposure, began, files) = (new[] { 10d, 60, 300, 1200 }[random.Next(4)], 17 + random.NextDouble() * 8, random.Next(1, 120));
+                return new MapSession($"{night}", night, random.Next(lanes), exposure, Enumerable.Range(0, files).Select(file => $"{night}-{file}").ToList(), new HashSet<string>(), Enumerable.Range(0, files).Select(file => random.Next(9) == 0 ? (double?)null : began + file * exposure / 3600).ToList(), ["x"], night);
+            }).ToList();
+            var tracks = Enumerable.Range(0, random.Next(1, 9)).Select(set => new MapTrack((MapTrackKind)random.Next(3), random.Next(lanes), [random.Next(nights)], ["300 s"], random.Next(4) == 0, ["x"], set)).ToList();
+            var data = new MapData(Enumerable.Range(0, nights).Select(night => new MapNight($"{night}", $"{night}", "set", 0.5, true, false, [])).ToList(), Enumerable.Range(0, lanes).Select(lane => new MapLane($"{lane}", "", new Avalonia.Media.Color[1], [], lane)).ToList(), sessions, tracks, null);
+            var tall = random.Next(230, 1300);
+            var size = new Size(random.Next(tall < 430 ? 620 : 400, 2500), tall);
+            var plan = new DialPlan(data, size);
+            var where = $"prova {trial}: {nights} notti, {lanes} filtri, {size}";
+            Check(plan.Outer >= 70 && plan.Centre.X - plan.Outer >= 0 && plan.Centre.X + plan.Outer <= size.Width && plan.Centre.Y - plan.Outer >= 0 && plan.Centre.Y + DialPlan.Dates <= size.Height + 0.5, $"{where}: gli anelli escono dalla pagina");
+            Check(Enumerable.Range(0, nights).All(night => plan.Radius(night) - plan.Thick / 2 >= plan.Inner - 0.01 && plan.Radius(night) + plan.Thick / 2 <= plan.Outer + plan.Thick / 2) && (plan.Pitch < 1.5 || plan.Thick < plan.Pitch), $"{where}: due notti si toccano");
+            for (var session = 0; session < sessions.Count; session++)
+                for (var file = 0; file < sessions[session].Files.Count; file++)
+                    Check(plan.Hours(session, file) is var shot && plan.Angle(shot.From) >= Math.PI - 0.001 && plan.Angle(shot.To) <= Math.Tau + 0.001 && (sessions[session].Hours[file] is not { } hour || shot.From == hour), $"{where}: una posa non è alla sua ora");
+            Check(plan.Lanes.Values.All(box => box.X >= 0 && box.Right <= size.Width && !box.Intersects(new Rect(plan.Centre.X - 60, plan.Centre.Y - 60, 120, 60))), $"{where}: un filtro copre il centro");
+            var boxes = plan.Columns.SelectMany((_, column) => Enumerable.Range(0, plan.Lines).Select(line => plan.Line(column, line))).Concat(plan.Columns.Select(column => new Rect(column.X, column.Y, column.Width, 20))).ToList();
+            Check(boxes.All(box => box.Bottom <= size.Height + 1 && box.Right <= size.Width + 1) && boxes.All(one => boxes.All(other => one == other || one.Deflate(0.5).Intersect(other.Deflate(0.5)) is { Width: <= 0 } or { Height: <= 0 })), $"{where}: due calibrazioni si sovrappongono");
         }
     }
 

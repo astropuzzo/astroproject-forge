@@ -24,10 +24,26 @@ public sealed partial class MainWindow
         await new SettingsWindow(_session, Updates).ShowDialog(this);
         if (language == _session.State.UiLanguage) return;
         // Texts are read when a window is built: a new language means a new window on the same project.
-        var next = new MainWindow(_session) { Position = Position, Width = Width, Height = Height, WindowState = WindowState, WindowStartupLocation = WindowStartupLocation.Manual };
+        var next = new MainWindow(_session, Updates) { Position = Position, Width = Width, Height = Height, WindowState = WindowState, WindowStartupLocation = WindowStartupLocation.Manual };
         if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop) desktop.MainWindow = next;
         next.Show();
         Close();
+    });
+
+    /// <summary>A new version has a button of its own, and only while there is one.</summary>
+    private void ShowUpdate()
+    {
+        UpdateButton.IsVisible = Updates.Available is not null;
+        UpdateButton.IsEnabled = !Updates.IsFetching;
+        // In a narrow window the name of the project needs the room more than the number does.
+        UpdateButton.Content = Updates.IsReady && Root.Bounds.Width < 1000 ? T("Aggiorna", "Update") : SettingsWindow.UpdateText(Updates);
+    }
+
+    private async void Update_Click(object? sender, RoutedEventArgs e) => await Safely(async () =>
+    {
+        if (_copying is not null) return;
+        if (Updates.IsReady) { if (await Updates.InstallAsync() is { Length: > 0 } said) _session.Say(said); }
+        else if (!await Updates.FetchAsync()) _session.Say(Updates.Problem, true);
     });
 
     private async Task CorrectAsync(IReadOnlyList<FrameMetadata> frames, string title)
@@ -119,7 +135,7 @@ public sealed partial class MainWindow
             var nights = lights.Select(light => light.SessionId.Value).Distinct().Count();
             var name = new TextBlock { Text = choice.Name, FontWeight = choice.Chosen ? FontWeight.SemiBold : FontWeight.Medium, Foreground = Brush("Ink"), TextTrimming = TextTrimming.CharacterEllipsis };
             var facts = new StackPanel { Children = { name, Quiet(string.Join(", ", filters.Take(4).Select(filter => $"{filter.Name} {UiFormat.Duration(filter.Seconds)}"))),
-                Quiet(string.Join(", ", new[] { choice.Chosen ? T("sulla mappa", "on the map") : "", choice.Made ? T("progetto creato", "project made") : "", UiFormat.Count(nights, T("notte", "night"), T("notti", "nights")) }.Where(part => part.Length > 0))) } };
+                Quiet(string.Join(", ", new[] { choice.Chosen ? T("aperto ora", "open now") : "", choice.Made ? T("progetto creato", "project made") : "", UiFormat.Count(nights, T("notte", "night"), T("notti", "nights")) }.Where(part => part.Length > 0))) } };
             var hours = new TextBlock { Text = choice.Hours, Foreground = Brush("Ink"), VerticalAlignment = VerticalAlignment.Top };
             Grid.SetColumn(facts, 1);
             Grid.SetColumn(hours, 2);
@@ -132,7 +148,6 @@ public sealed partial class MainWindow
             item.Click += async (_, _) =>
             {
                 flyout?.Hide();
-                _droppedAt = PlaceOf(TargetsButton);
                 if (_copying is null) await Safely(() => _session.ChooseTargetAsync(choice.Key));
             };
             list.Children.Add(item);

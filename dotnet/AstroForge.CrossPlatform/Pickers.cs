@@ -229,16 +229,34 @@ internal sealed class SettingsWindow : Sheet
         var again = new Button { Classes = { "plain" }, Content = T("Rileggi i file da capo", "Read the files again"), IsEnabled = !session.IsEmpty };
         again.Click += (_, _) => { Close(); _ = session.ReadFromScratchAsync(); };
         var automatic = new CheckBox { IsChecked = state.CheckForUpdates, Content = T("Cerca aggiornamenti all’avvio", "Look for updates at start") };
+        var fetching = new CheckBox { IsChecked = state.DownloadUpdates, Content = T("Scaricali in automatico", "Download them automatically") };
+        var beta = new CheckBox { IsChecked = state.UpdateChannel == "Beta", Content = T("Anche le versioni di prova (beta)", "Test versions too (beta)") };
         var moving = new CheckBox { IsChecked = !Motion.Reduced, IsEnabled = !Motion.OffInSystem, Content = Motion.OffInSystem ? T("Animazioni (spente in Windows)", "Animations (off in Windows)") : T("Animazioni", "Animations") };
-        var status = new TextBlock { Classes = { "quiet" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = $"AstroProject Forge {ReleaseIdentity.Version}" };
-        var update = new Button { Content = updates.Available is { } version ? T($"Installa {version}", $"Install {version}") : T("Cerca ora", "Look now") };
+        var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, FontWeight = Avalonia.Media.FontWeight.Medium };
+        var update = new Button();
+        var notes = new Button { Classes = { "plain" }, Content = T("Novità", "What is new") };
+        notes.Click += (_, _) => { if (updates.NotesUrl is { } url) MainWindow.OpenPath(url); };
+        var looked = false;
+        void ShowUpdate()
+        {
+            var version = $"AstroProject Forge {ReleaseIdentity.Version}";
+            status.Text = updates.Problem.Length > 0 ? updates.Problem : updates.IsReady ? T($"La {updates.Available} è scaricata e verificata.", $"{updates.Available} is downloaded and verified.")
+                : updates.Available is { } found ? T($"{version}. È uscita la {found}.", $"{version}. {found} is out.") : looked ? T($"{version}, la più recente.", $"{version}, the latest.") : version;
+            (update.Content, update.IsEnabled, notes.IsVisible) = (UpdateText(updates), !updates.IsFetching, updates.NotesUrl is not null);
+        }
         update.Click += async (_, _) =>
         {
+            if (updates.IsReady) { if (await updates.InstallAsync() is { Length: > 0 } said) status.Text = said; return; }
+            if (updates.Available is not null) { await updates.FetchAsync(); return; }
+            // What is ticked here counts already, before the window closes.
+            (state.DownloadUpdates, state.UpdateChannel) = (fetching.IsChecked == true, beta.IsChecked == true ? "Beta" : "Stable");
             update.IsEnabled = false;
-            status.Text = await updates.RunAsync(new Progress<double>(value => status.Text = $"Download {value:0}%"));
-            update.Content = updates.Available is { } found ? T($"Installa {found}", $"Install {found}") : T("Cerca ora", "Look now");
-            update.IsEnabled = true;
+            looked = await updates.LookAsync();
+            ShowUpdate();
         };
+        ShowUpdate();
+        updates.Changed += ShowUpdate;
+        Closed += (_, _) => updates.Changed -= ShowUpdate;
         var report = new Button { Classes = { "plain" }, Content = T("Segnala un problema", "Report a problem") };
         report.Click += (_, _) => MainWindow.OpenPath("https://github.com/astropuzzo/astroproject-forge/issues/new/choose");
         var logs = new Button { Classes = { "plain" }, Content = T("Apri il registro", "Open the log") };
@@ -249,6 +267,8 @@ internal sealed class SettingsWindow : Sheet
         {
             state.UiLanguage = language.SelectedIndex == 0 ? "Italiano" : "English";
             state.CheckForUpdates = automatic.IsChecked == true;
+            (state.DownloadUpdates, var channel) = (fetching.IsChecked == true, beta.IsChecked == true ? "Beta" : "Stable");
+            if (channel != state.UpdateChannel) { state.UpdateChannel = channel; if (state.CheckForUpdates) _ = updates.LookAsync(); }
             if (moving.IsEnabled) Motion.Off = state.ReducedMotion = moving.IsChecked == false;
             var before = (state.SessionBoundaryHour, state.ProjectDefaultGain, state.ProjectDefaultOffset, state.ProjectDefaultTemperatureC);
             state.ProjectDefaultTemperatureC = (double?)temperature.Value;
@@ -270,11 +290,15 @@ internal sealed class SettingsWindow : Sheet
                 moving,
                 new StackPanel { Spacing = 6, Children = { new TextBlock { Classes = { "quiet", "small" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = T("Se un file non lo dice (capita ai Master), usa questi:", "When a file does not say (masters often do not), use these:") }, pair } },
                 new StackPanel { Spacing = 6, Children = { new TextBlock { Classes = { "quiet", "small" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = T("Spazio da lasciare libero sul disco: vale il maggiore dei due.", "Space to leave free on the drive: the larger of the two counts.") }, Columns(Pickers.Field(T("Margine, % della copia", "Margin, % of the copy"), margin), Pickers.Field(T("Minimo, GB", "At least, GB"), reserve)) } },
-                new StackPanel { Spacing = 6, Children = { status, automatic, update } },
+                new StackPanel { Spacing = 6, Children = { new TextBlock { Classes = { "quiet", "small" }, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Text = T("Aggiornamenti: l’installazione parte solo quando la chiedi tu.", "Updates: nothing is installed until you ask.") }, status, automatic, fetching, beta, new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { update, notes } } } },
                 new StackPanel { Orientation = Orientation.Horizontal, Children = { again, report, logs } }
             }
         }, done);
     }
+
+    /// <summary>What the update button does now.</summary>
+    internal static string UpdateText(Updater updates) => updates.Available is not { } version ? T("Cerca ora", "Look now")
+        : updates.IsReady ? T($"Installa la {version}", $"Install {version}") : updates.IsFetching ? T($"Scarico la {version}, {updates.Progress:0}%", $"Downloading {version}, {updates.Progress:0}%") : T($"Scarica la {version}", $"Download {version}");
 
     private static Grid Columns(params Control[] controls)
     {
